@@ -6,6 +6,7 @@ import { useConceptCard, useLanguages } from "../api/packs";
 import { useActiveLanguages } from "../hooks/useActiveLanguages";
 import { formatUntil } from "../lib/relativeTime";
 import { Words } from "./CardParts";
+import { Direction } from "./Direction";
 import { ReportProblem } from "./ReportProblem";
 import { displayLemma, entriesFor, languageName } from "./entries";
 
@@ -110,7 +111,7 @@ function CardFrame({
         </button>
 
         <p className="study-meta">
-          {languageName(languages, fromLanguage)} → {languageName(languages, toLanguage)}
+          <Direction from={languageName(languages, fromLanguage)} to={languageName(languages, toLanguage)} />
         </p>
 
         <section aria-label="Front">

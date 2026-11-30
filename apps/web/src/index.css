@@ -1679,6 +1679,21 @@ a.button.secondary {
   font-size: 0.9rem;
 }
 
+/* The direction of a card ("English → Nederlands"); see Direction.tsx. The arrow is as tall as the text and
+   centred on it, so it sits the same whatever font the device has. */
+.direction-visual {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4em;
+  white-space: nowrap;
+}
+
+.direction-visual svg {
+  flex: none;
+  width: 1em;
+  height: 1em;
+}
+
 .badge.state {
   background: transparent;
   border: 1px solid var(--border);

@@ -653,7 +653,7 @@ describe("study session", () => {
 
     expect(await screen.findByText("dog")).toBeInTheDocument();
     expect(screen.getByText(sentence("The dog barks."))).toBeInTheDocument();
-    expect(screen.getByText(/English → Nederlands/)).toBeInTheDocument();
+    expect(screen.getByText("English to Nederlands")).toBeInTheDocument();
     expect(screen.getByText("New")).toBeInTheDocument();
     expect(screen.queryByText("de hond")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Good" })).not.toBeInTheDocument();

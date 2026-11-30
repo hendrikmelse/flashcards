@@ -901,7 +901,7 @@ describe("looking at a word as a card", () => {
       const dialog = await open(user);
 
       expect(dialog).toHaveAccessibleName("Card: dog");
-      expect(within(dialog).getByText("English → Nederlands")).toBeInTheDocument();
+      expect(within(dialog).getByText("English to Nederlands")).toBeInTheDocument();
       const front = within(within(dialog).getByRole("region", { name: "Front" }));
       expect(front.getByRole("img", { name: "English" })).toBeInTheDocument();
       expect(await front.findByText(sentence("The dog barks."))).toBeInTheDocument();

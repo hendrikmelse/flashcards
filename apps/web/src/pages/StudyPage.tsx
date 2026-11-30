@@ -15,6 +15,7 @@ import { usePageTitle } from "../hooks/usePageTitle";
 import { useRatingShortcuts } from "../hooks/useRatingShortcuts";
 import { useLanguages } from "../api/packs";
 import { Words } from "../components/CardParts";
+import { Direction } from "../components/Direction";
 import { FirstSessionIntro } from "../components/FirstSessionIntro";
 import { languageName } from "../components/entries";
 import { ReportProblem } from "../components/ReportProblem";
@@ -391,7 +392,7 @@ function CardView({
   return (
     <article className="study-card">
       <p className="study-meta">
-        {languageName(languages, card.fromLanguage)} → {languageName(languages, card.toLanguage)}
+        <Direction from={languageName(languages, card.fromLanguage)} to={languageName(languages, card.toLanguage)} />
         <span className="badge state">{STATE_LABEL[card.state]}</span>
       </p>
 
