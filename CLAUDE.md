@@ -22,7 +22,7 @@ When the owner says this (or similar), run this loop:
 4. Discuss until the owner agrees on an approach. Do not implement before that.
 5. Implement it in the local checkout.
 6. Reply to the report and close it (closing is a write to production: only after the implementation is done, and for content fixes only after the merge, deploy and import).
-7. Repeat until no open reports remain.
+7. Repeat until no open reports remain. **Never ask the owner which report to take next:** after finishing one, pick the next yourself and go straight to step 3 with the details (what the report says, what you found in the code or content, what you would change and why, and any real decision for them). Ask only about decisions that are genuinely theirs, such as a trade-off between two approaches.
 
 Content fixes ship by merging, waiting for the deploy, then running the content import on production.
 
@@ -43,6 +43,8 @@ Production is one server reached over SSH as `deploy@flashcards.hendrikmelse.com
 - `docker-compose.yml` starts a Postgres, but on the owner's Windows machine a native Postgres also listens on 5432 and `localhost` (IPv6 `::1`) reaches that one: it holds their real dev data and shadows the container. `npm run db:*` and `content:import` hit whichever one `.env` points at, so check before running migrate, seed or import. For throwaway runs (screenshots, test accounts) start a scratch container on another port, e.g. `docker run -d --name flashcards-scratch-db -e POSTGRES_USER=flashcards -e POSTGRES_PASSWORD=flashcards -e POSTGRES_DB=flashcards -p 127.0.0.1:5434:5432 postgres:17`, set `DATABASE_URL` in the environment (it overrides `.env`) for migrate, seed, import and `npm run dev`, and remove the container afterwards. The owner does not mind what happens to their dev data.
 - After merged work, the owner needs `git pull`, `npm run db:migrate` if a migration was added, and a restart of `npm run dev`. Without a Resend key, dev prints emails to the API console.
 - API tests run against in-memory PGlite and need no database.
+- **Run the tests from PowerShell, with the Windows-style path (`C:\Users\hendr\dev\language-flashcards`), not from the Bash tool.** From Bash the working directory is `/c/Users/...` (lowercase drive letter), and vitest then fails in `src/test/setup.ts` for most runs ("Vitest failed to find the current suite" / "failed to find the runner" / "Cannot read properties of undefined (reading 'config')"), with every file failing at once. It is not a flake in the code: change the shell and the same tests pass. A single file sometimes passes from Bash, which makes it look intermittent. (`npm run typecheck` is fine from either.)
+- Docker Desktop is often not running on the owner's machine (`docker run` fails to reach `dockerDesktopLinuxEngine`). Do not start it without asking; measure or test without a database where possible.
 - Screenshots and layout checks: drive a browser with `puppeteer-core` or `playwright-core` installed in a scratchpad (system Chrome, mobile viewport); measure positions rather than eyeballing.
 
 ## Content: example sentences
