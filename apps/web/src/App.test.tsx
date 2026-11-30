@@ -219,6 +219,20 @@ describe("auth flow", () => {
     expect(screen.getByRole("heading", { name: "Log in" })).toBeInTheDocument();
   });
 
+  it("sends you to the login page, saying why, when any request finds the session over", async () => {
+    mock.loggedIn = true;
+    mock.handlers["GET /deck?limit=1"] = () => json(401, { error: "Not authenticated" });
+    renderApp("/");
+    expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("You were signed out. Log in again to continue.");
+  });
+
+  it("does not say you were signed out to someone who never signed in", async () => {
+    renderApp("/");
+    expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument();
+    expect(screen.queryByText(/You were signed out/)).not.toBeInTheDocument();
+  });
+
   it("validates on the client before calling the API", async () => {
     const user = userEvent.setup();
     renderApp("/register");

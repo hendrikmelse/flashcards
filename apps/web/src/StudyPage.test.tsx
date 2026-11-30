@@ -526,6 +526,16 @@ describe("undoing the last answer", () => {
     expect(screen.queryByRole("heading", { name: "Session complete!" })).not.toBeInTheDocument();
   });
 
+  it("brings the card back when the server has no such answer, as when it never arrived", async () => {
+    const user = userEvent.setup();
+    mock.handlers["POST /reviews/undo"] = () => json(404, { error: "Answer not found" });
+    renderApp("/study");
+    await answerFirst(user);
+    await user.click(screen.getByRole("button", { name: /Undo/ }));
+    expect(await screen.findByText("de hond")).toBeInTheDocument();
+    expect(screen.queryByText("That answer can no longer be undone.")).not.toBeInTheDocument();
+  });
+
   it("says so when the server will no longer undo it", async () => {
     const user = userEvent.setup();
     mock.handlers["POST /reviews/undo"] = () => json(409, { error: "Too late to undo this answer" });
@@ -737,7 +747,7 @@ describe("study session", () => {
     expect(reviews[0]).toMatchObject({ rating: "good" });
   });
 
-  it("keeps the card and retries with the same id when saving fails", async () => {
+  it("carries on with the next card when saving fails, and sends it again by itself with the same id", async () => {
     let first = true;
     mock.handlers["POST /reviews"] = (body) => {
       const b = body as Body;
@@ -753,12 +763,98 @@ describe("study session", () => {
     await user.click(await screen.findByRole("button", { name: "Show answer" }));
     await user.click(screen.getByRole("button", { name: "Good" }));
 
-    expect(await screen.findByRole("alert")).toHaveTextContent("Could not save your answer");
-    expect(screen.getByText("dog")).toBeInTheDocument(); // still on the same card
-
-    await user.click(screen.getByRole("button", { name: "Try again" }));
+    // The next card does not wait for the answer to be saved, and a failure is retried by itself.
     expect(await screen.findByText("house")).toBeInTheDocument();
-    expect(reviews).toHaveLength(2);
+    await waitFor(() => expect(reviews).toHaveLength(2), { timeout: 3000 });
+    expect(reviews[1]!.clientReviewId).toBe(reviews[0]!.clientReviewId);
+  });
+
+  it("drops an answer the server refuses for good, says so, and keeps saving the others", async () => {
+    let first = true;
+    mock.handlers["POST /reviews"] = (body) => {
+      const b = body as Body;
+      reviews.push(b);
+      if (first) {
+        first = false;
+        return json(404, { error: "Card not found" });
+      }
+      return json(200, learning(b.userCardId));
+    };
+    const user = userEvent.setup();
+    renderApp("/study");
+    await user.click(await screen.findByRole("button", { name: "Show answer" }));
+    await user.click(screen.getByRole("button", { name: "Good" }));
+    await user.click(await screen.findByRole("button", { name: "Show answer" }));
+    await user.click(screen.getByRole("button", { name: "Good" }));
+
+    expect(await screen.findByText(/1 answer was not saved, because the card has changed or been removed/)).toBeInTheDocument();
+    expect(reviews).toHaveLength(2); // the second was sent, and the first not again
+    expect(reviews[1]!.userCardId).toBe("card-house");
+  });
+
+  it("ends the session with a note, instead of waiting for ever, when answers cannot be saved", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      mock.handlers["GET /study/counts"] = () =>
+        json(200, { now: "x", counts: { learning: 0, review: 0, new: 0 }, newLimitReached: false, tomorrow: 0 });
+      let down = true;
+      mock.handlers["POST /reviews"] = (body) => {
+        const b = body as Body;
+        reviews.push(b);
+        return down ? json(503, { error: "down" }) : json(200, learning(b.userCardId));
+      };
+      studyWith([dog]);
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+      renderApp("/study");
+      await user.click(await screen.findByRole("button", { name: "Show answer" }));
+      await user.click(screen.getByRole("button", { name: "Good" }));
+      expect(screen.queryByText(/Having trouble saving/)).not.toBeInTheDocument(); // not for a blip
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3100);
+      });
+
+      expect(await screen.findByRole("heading", { name: "Session complete!" })).toBeInTheDocument();
+      expect(screen.getByText(/Having trouble saving your answers/)).toHaveTextContent("1 waiting");
+
+      down = false;
+      await user.click(screen.getByRole("button", { name: "Try again now" }));
+      await waitFor(() => expect(screen.queryByText(/Having trouble saving/)).not.toBeInTheDocument());
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("keeps the answers when the session has ended, and saves them once you log in again", async () => {
+    let sessionEnded = false;
+    mock.handlers["POST /reviews"] = (body) => {
+      const b = body as Body;
+      reviews.push(b);
+      return sessionEnded ? json(401, { error: "Not authenticated" }) : json(200, learning(b.userCardId));
+    };
+    mock.handlers["POST /auth/login"] = () => {
+      mock.loggedIn = true;
+      sessionEnded = false;
+      return json(200, { user: { id: "u1", email: "ann@example.com", name: null, role: "user", emailVerified: true, direction: { from: "en", to: "nl" } } });
+    };
+    const user = userEvent.setup();
+    renderApp("/study");
+    await user.click(await screen.findByRole("button", { name: "Show answer" }));
+    sessionEnded = true;
+    mock.loggedIn = false;
+    await user.click(screen.getByRole("button", { name: "Good" }));
+
+    // Sent to the login page, told why, and told the answer is not lost.
+    expect(await screen.findByRole("heading", { name: "Log in" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("You were signed out");
+    expect(screen.getByRole("status")).toHaveTextContent("Your answer, which is not saved yet, will be saved once you do");
+
+    await user.type(screen.getByLabelText("Email"), "ann@example.com");
+    await user.type(screen.getByLabelText("Password"), "hunter2hunter2");
+    await user.click(screen.getByRole("button", { name: "Log in" }));
+
+    // Back on the study page, and the answer is sent again at once, with the same id.
+    expect(await screen.findByRole("button", { name: "Show answer" })).toBeInTheDocument();
+    await waitFor(() => expect(reviews).toHaveLength(2));
     expect(reviews[1]!.clientReviewId).toBe(reviews[0]!.clientReviewId);
   });
 

@@ -1,9 +1,10 @@
-import { useState, type FormEvent } from "react";
+import { useState, useSyncExternalStore, type FormEvent } from "react";
 import { usePageTitle } from "../hooks/usePageTitle";
 import { Link, useLocation, useNavigate } from "react-router";
 import { NAME_MAX, loginSchema, registerSchema } from "@flashcards/shared";
 import { ApiError } from "../api/client";
 import { useLogin, useRegister } from "../api/hooks";
+import { useReviewOutbox } from "../study/ReviewOutboxProvider";
 
 type Mode = "login" | "register";
 type FieldErrors = { name?: string; email?: string; password?: string };
@@ -32,7 +33,10 @@ function AuthForm({ mode }: { mode: Mode }) {
   const [password, setPassword] = useState("");
   const [fieldErrors, setFieldErrors] = useState<FieldErrors>({});
 
-  const from = (location.state as { from?: string } | null)?.from ?? "/";
+  const state = location.state as { from?: string; signedOut?: boolean } | null;
+  const from = state?.from ?? "/";
+  const outbox = useReviewOutbox();
+  const unsaved = useSyncExternalStore(outbox.subscribe, outbox.getSnapshot).pending;
   const isLogin = mode === "login";
   usePageTitle(isLogin ? "Log in" : "Create your account");
 
@@ -69,6 +73,13 @@ function AuthForm({ mode }: { mode: Mode }) {
   return (
     <main className="auth">
       <h1>{isLogin ? "Log in" : "Create your account"}</h1>
+      {isLogin && state?.signedOut && (
+        <p role="status">
+          You were signed out. Log in again to continue.
+          {unsaved > 0 &&
+            ` ${unsaved === 1 ? "Your answer, which is not saved yet, will be" : `Your ${unsaved} answers, which are not saved yet, will be`} saved once you do.`}
+        </p>
+      )}
       <form onSubmit={onSubmit} noValidate>
         {!isLogin && (
           <>

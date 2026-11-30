@@ -1,15 +1,14 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { useEffect, useReducer, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { Link, useNavigate } from "react-router";
 import type {
   LanguageInfo,
   Rating,
-  ReviewResponse,
   StudyCardView,
   StudyCountsResponse,
   StudyResponse,
 } from "@flashcards/shared";
-import { api } from "../api/client";
+import { api, ApiError } from "../api/client";
 import { useSettings } from "../api/hooks";
 import { useActiveLanguages } from "../hooks/useActiveLanguages";
 import { usePageTitle } from "../hooks/usePageTitle";
@@ -20,6 +19,7 @@ import { FirstSessionIntro } from "../components/FirstSessionIntro";
 import { languageName } from "../components/entries";
 import { ReportProblem } from "../components/ReportProblem";
 import { randomUUID } from "../lib/uuid";
+import { useReviewOutbox } from "../study/ReviewOutboxProvider";
 import {
   initialState,
   phaseOf,
@@ -43,8 +43,6 @@ const RATINGS: { rating: Rating; label: string }[] = [
   { rating: "easy", label: "Easy" },
 ];
 
-type ReviewVars = { cardId: string; rating: Rating; clientReviewId: string; timeTakenMs: number };
-
 function useStudySession() {
   const [state, dispatch] = useReducer(reducer, initialState);
   const { pair } = useActiveLanguages();
@@ -55,31 +53,58 @@ function useStudySession() {
   const [intro, setIntro] = useState(false);
   const introChecked = useRef(false);
 
+  // Answers are sent in the background, so the next card does not wait for the server.
+  const outbox = useReviewOutbox();
+  const sending = useSyncExternalStore(outbox.subscribe, outbox.getSnapshot);
+
+  // Sending again is not left to the timer alone once the connection is back or the tab is in view again.
+  useEffect(() => {
+    const again = () => document.visibilityState !== "hidden" && outbox.retry();
+    window.addEventListener("online", again);
+    document.addEventListener("visibilitychange", again);
+    return () => {
+      window.removeEventListener("online", again);
+      document.removeEventListener("visibilitychange", again);
+    };
+  }, [outbox]);
+
+  // Leaving with answers not yet sent would lose them.
+  const unsent = sending.pending > 0;
+  useEffect(() => {
+    if (!unsent) return;
+    const warn = (e: BeforeUnloadEvent) => e.preventDefault();
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsent]);
+
   // Also when the new cards that known words made room for are due to come in (see wantsNewCards).
   const wantsNew = wantsNewCards(state);
 
   // Top up whenever the queue runs dry (this is also the initial load).
   useEffect(() => {
-    // Also when a missed card is waiting for more cards to be slotted in among.
-    const waiting = state.deferred.length > 0;
-    if (state.ended || (state.queue.length > 0 && !waiting && !wantsNew) || state.exhausted || state.fetchError || fetching.current) return;
+    if (state.ended || (state.queue.length > 0 && !wantsNew) || state.exhausted || state.fetchError || fetching.current) return;
     fetching.current = true;
     const answeredAtRequest = state.handled.length;
     // After the first batch, ask for the cards that were due when the session began.
     const asOf = state.asOf ? `&asOf=${encodeURIComponent(state.asOf)}` : "";
-    api<StudyResponse>(`/study?limit=${BATCH_SIZE}&pair=${pair}${asOf}`)
+    // The server counts the answers it has got, so wait until it has all of them. If they cannot be
+    // saved for now, the session ends here, with a note on the summary that answers are waiting. (A
+    // session that has not begun has no answers of its own to wait for: it asks anyway.)
+    const begun = state.asOf !== null;
+    outbox
+      .drained()
+      .then((saved) => (saved || !begun ? api<StudyResponse>(`/study?limit=${BATCH_SIZE}&pair=${pair}${asOf}`) : null))
       .then(
         (r) => {
+          if (!r) return dispatch({ type: "saveStalled" });
           if (!introChecked.current) {
             introChecked.current = true;
             if (r.firstSession && r.cards.length > 0) setIntro(true);
           }
-          // A full batch means the server probably has more than it sent.
           dispatch({
             type: "fetched",
             cards: r.cards,
             moreNew: r.moreNew,
-            more: r.cards.length >= BATCH_SIZE,
             now: r.now,
             total: r.total,
             answeredAtRequest,
@@ -91,7 +116,7 @@ function useStudySession() {
       .finally(() => {
         fetching.current = false;
       });
-  }, [state.ended, state.queue.length, state.deferred.length, wantsNew, state.exhausted, state.fetchError, state.asOf, pair]);
+  }, [state.ended, state.queue.length, wantsNew, state.exhausted, state.fetchError, state.asOf, pair]);
 
   // Show the next card as soon as there is one.
   useEffect(() => {
@@ -103,25 +128,19 @@ function useStudySession() {
     shownAt.current = Date.now();
   }, [state.current, state.repeatNotice]);
 
-  const submit = useMutation({
-    mutationFn: (v: ReviewVars) =>
-      api<ReviewResponse>("/reviews", {
-        method: "POST",
-        body: {
-          userCardId: v.cardId,
-          rating: v.rating,
-          clientReviewId: v.clientReviewId,
-          timeTakenMs: v.timeTakenMs,
-        },
-      }),
-    onSuccess: (result, v) =>
-      dispatch({ type: "answered", rating: v.rating, result, random: Math.random(), clientReviewId: v.clientReviewId }),
-  });
-
-  // Takes the latest answer back, which puts its card on screen again, answer showing.
+  // Takes the latest answer back, which puts its card on screen again, answer showing. An answer that
+  // has not reached the server is simply dropped; one that has is undone there.
   const undoAnswer = useMutation({
     mutationFn: (clientReviewId: string) =>
-      api<ReviewResponse>("/reviews/undo", { method: "POST", body: { clientReviewId } }),
+      outbox.takeBack(clientReviewId, () =>
+        api("/reviews/undo", { method: "POST", body: { clientReviewId } }).then(
+          () => undefined,
+          // "Answer not found": the server has nothing to take back, as for an answer it never got.
+          (error) => {
+            if (!(error instanceof ApiError && error.status === 404)) throw error;
+          },
+        ),
+      ),
     onSuccess: () => dispatch({ type: "undone" }),
     onError: (_error, clientReviewId) => dispatch({ type: "undoExpired", clientReviewId }),
   });
@@ -135,14 +154,16 @@ function useStudySession() {
   }, [answerId, undoAnswer.isPending]);
 
   function rate(rating: Rating) {
-    if (!state.current || !state.revealed || submit.isPending) return;
+    if (!state.current || !state.revealed) return;
     undoAnswer.reset();
-    submit.mutate({
+    const clientReviewId = randomUUID();
+    outbox.add({
       cardId: state.current.id,
       rating,
-      clientReviewId: randomUUID(),
+      clientReviewId,
       timeTakenMs: Math.max(0, Date.now() - shownAt.current),
     });
+    dispatch({ type: "answered", rating, random: Math.random(), clientReviewId });
   }
 
   return {
@@ -152,12 +173,13 @@ function useStudySession() {
     rate,
     // Retrying reuses the same clientReviewId, so a request that actually got
     // through the first time is not applied twice.
-    retrySubmit: () => submit.variables && submit.mutate(submit.variables),
-    submitting: submit.isPending,
-    submitError: submit.isError,
+    retrySubmit: outbox.retry.bind(outbox),
+    saveTrouble: sending.trouble,
+    unsent: sending.pending,
+    refused: sending.dropped,
     lastAnswer: state.lastAnswer,
     undo: () => {
-      if (state.lastAnswer && !undoAnswer.isPending && !submit.isPending) undoAnswer.mutate(state.lastAnswer.clientReviewId);
+      if (state.lastAnswer && !undoAnswer.isPending) undoAnswer.mutate(state.lastAnswer.clientReviewId);
     },
     undoing: undoAnswer.isPending,
     undoFailed: undoAnswer.isError,
@@ -226,11 +248,8 @@ export function StudyPage() {
           languages={languages.data ?? []}
           showSentences={settings.data?.showSentences ?? true}
           showForms={settings.data?.showForms ?? true}
-          submitting={session.submitting}
-          submitError={session.submitError}
           onReveal={session.reveal}
           onRate={session.rate}
-          onRetry={session.retrySubmit}
         />
       )}
 
@@ -243,12 +262,24 @@ export function StudyPage() {
         />
       )}
 
+      {session.saveTrouble && (
+        <p role="status" className="muted">
+          Having trouble saving your answers. They are kept and will be saved when it works again (
+          {session.unsent} waiting).{" "}
+          <button className="link" onClick={session.retrySubmit}>
+            Try again now
+          </button>
+        </p>
+      )}
+      {session.refused > 0 && (
+        <p role="status" className="muted">
+          {session.refused} answer{session.refused === 1 ? " was" : "s were"} not saved, because the card has
+          changed or been removed.
+        </p>
+      )}
+
       {session.lastAnswer && (
-        <UndoBar
-          rating={session.lastAnswer.rating}
-          onUndo={session.undo}
-          disabled={session.undoing || session.submitting}
-        />
+        <UndoBar rating={session.lastAnswer.rating} onUndo={session.undo} disabled={session.undoing} />
       )}
       {session.undoFailed && !session.lastAnswer && (
         <p className="undo-bar" role="status">
@@ -321,11 +352,8 @@ type CardViewProps = {
   /** From the account's settings. */
   showSentences: boolean;
   showForms: boolean;
-  submitting: boolean;
-  submitError: boolean;
   onReveal: () => void;
   onRate: (r: Rating) => void;
-  onRetry: () => void;
 };
 
 function CardView({
@@ -334,11 +362,8 @@ function CardView({
   languages,
   showSentences,
   showForms,
-  submitting,
-  submitError,
   onReveal,
   onRate,
-  onRetry,
 }: CardViewProps) {
   const revealRef = useRef<HTMLButtonElement>(null);
   const goodRef = useRef<HTMLButtonElement>(null);
@@ -409,7 +434,6 @@ function CardView({
               aria-describedby={rating === "good" ? card.back.map((_, i) => `answer-word-${i}`).join(" ") : undefined}
               className={`rating ${rating}`}
               onClick={() => onRate(rating)}
-              disabled={submitting}
             >
               {label}
               {shortcuts && <kbd aria-hidden="true">{i + 1}</kbd>}
@@ -427,14 +451,6 @@ function CardView({
         />
       )}
 
-      {submitError && (
-        <p role="alert" className="form-error">
-          Could not save your answer.{" "}
-          <button className="link" onClick={onRetry}>
-            Try again
-          </button>
-        </p>
-      )}
     </article>
   );
 }
