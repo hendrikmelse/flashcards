@@ -197,6 +197,38 @@ describe("a new card whose reverse was first shown today", () => {
     expect(await newOrder(u.cookies)()).toEqual([w(0, "nl"), w(1, "en"), w(1, "nl")]);
   });
 
+  describe("a known reverse that is part of the session", () => {
+    // Word 0 is known one way (in review). Its other direction is only put first when the known card is
+    // not being studied now: otherwise the word would be asked both ways in one session.
+    async function wordKnown(email: string, dueAt: Date) {
+      const u = await newUser(email);
+      await addBothWays(u.id, 2);
+      const forward = first((await sessionOf(u.cookies)()).cards, "en", 0);
+      await db.update(userCards).set({ state: "review", dueAt }).where(eq(userCards.id, forward.id));
+      return { u, forward };
+    }
+
+    it("is not put first when the known card is due in this session", async () => {
+      const { u } = await wordKnown("in-session@example.com", new Date(Date.now() - 60_000));
+      // The usual order: as added, so word 1's forward card comes before word 0's reverse.
+      expect((await newOrder(u.cookies)())[0]).toBe(w(1, "en"));
+    });
+
+    it("is put first when the known card is not due until later", async () => {
+      const { u } = await wordKnown("not-in-session@example.com", new Date(Date.now() + 86_400_000));
+      expect((await newOrder(u.cookies)())[0]).toBe(w(0, "nl"));
+    });
+
+    it("is not put first in a later batch of a session in which the known card was answered", async () => {
+      const { u, forward } = await wordKnown("answered-since@example.com", new Date(Date.now() - 60_000));
+      const began = new Date(Date.now() - 5_000).toISOString();
+      await answer(u.cookies, forward); // now due days from now, but it was studied in this session
+      expect((await newOrder(u.cookies)(`&asOf=${began}`))[0]).toBe(w(1, "en"));
+      // A session that starts afterwards is a different one, and the word is known by then.
+      expect((await newOrder(u.cookies)())[0]).toBe(w(0, "nl"));
+    });
+  });
+
   describe("when words were added one at a time, so neither direction has been shown yet", () => {
     it("offers a different word's card before a word's second direction", async () => {
       const u = await newUser("single-order@example.com");

@@ -32,7 +32,7 @@ import type {
 } from "@flashcards/shared";
 import { useActiveLanguages } from "../hooks/useActiveLanguages";
 import { clearRemembered } from "../hooks/useRemembered";
-import { api } from "./client";
+import { api, startedNewSession } from "./client";
 
 export const ME = ["me"] as const;
 
@@ -40,6 +40,7 @@ export const ME = ["me"] as const;
 // The "me" query is updated in place (not removed) so mounted components that
 // observe it re-render.
 function setUser(qc: QueryClient, user: PublicUser | null) {
+  startedNewSession();
   clearRemembered(); // the next person does not inherit the last one's filters
   qc.removeQueries({ predicate: (q) => q.queryKey[0] !== ME[0] });
   qc.setQueryData(ME, user);
@@ -55,6 +56,20 @@ export function useMe() {
     retry: false,
     staleTime: Infinity,
   });
+}
+
+/** Set while the server has ended the user's session (rather than the user signing out), until they sign in again. */
+export const SIGNED_OUT = ["session", "signed-out"] as const;
+
+/**
+ * The server says the session is over: act as if the user had signed out, which sends them to the
+ * sign-in page (see RequireAuth), and remember that it was not their doing. Many requests can fail at
+ * once; only the first one finds anyone still signed in.
+ */
+export function endSession(qc: QueryClient) {
+  if (!qc.getQueryData(ME)) return;
+  setUser(qc, null);
+  qc.setQueryData(SIGNED_OUT, true); // dropped again by the next setUser, when they sign in
 }
 
 function useStartSession(path: "/auth/login" | "/auth/register") {

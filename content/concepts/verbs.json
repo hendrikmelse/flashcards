@@ -41,10 +41,10 @@
       "gloss": "come (move toward the speaker)",
       "entries": {
         "en": [
-        {"lemma": "to come", "pos": "verb", "details": {"past": "came", "participle": "come"}, "sentences": ["He *comes* from Amsterdam and speaks with an accent."]}
+        {"lemma": "to come", "pos": "verb", "details": {"past": "came", "participle": "come"}, "sentences": ["He *comes* from Rio de Janeiro and speaks with an accent."]}
         ],
         "nl": [
-        {"lemma": "komen", "pos": "verb", "details": {"pastSingular": "kwam", "pastPlural": "kwamen", "participle": "gekomen", "auxiliary": "zijn"}, "sentences": ["Hij *komt* uit Amsterdam en praat met een accent."]}
+        {"lemma": "komen", "pos": "verb", "details": {"pastSingular": "kwam", "pastPlural": "kwamen", "participle": "gekomen", "auxiliary": "zijn"}, "sentences": ["Hij *komt* uit Rio de Janeiro en praat met een accent."]}
         ]
       }
     },
@@ -1244,10 +1244,10 @@
       "gloss": "leave (depart)",
       "entries": {
         "en": [
-        {"lemma": "to leave", "pos": "verb", "details": {"note": "depart", "past": "left", "participle": "left"}, "sentences": ["The train to Utrecht *leaves* at six o'clock."]}
+        {"lemma": "to leave", "pos": "verb", "details": {"note": "depart", "past": "left", "participle": "left"}, "sentences": ["The train to Berlin *leaves* at six o'clock."]}
         ],
         "nl": [
-        {"lemma": "vertrekken", "pos": "verb", "details": {"pastSingular": "vertrok", "pastPlural": "vertrokken", "participle": "vertrokken", "auxiliary": "zijn"}, "sentences": ["De trein naar Utrecht *vertrekt* om zes uur."]}
+        {"lemma": "vertrekken", "pos": "verb", "details": {"pastSingular": "vertrok", "pastPlural": "vertrokken", "participle": "vertrokken", "auxiliary": "zijn"}, "sentences": ["De trein naar Berlijn *vertrekt* om zes uur."]}
         ]
       }
     },
@@ -1637,10 +1637,10 @@
     },
     {
       "key": "think-reflect",
-      "gloss": "think (reflect)",
+      "gloss": "think about (consider carefully)",
       "entries": {
         "en": [
-        {"lemma": "to think", "pos": "verb", "details": {"note": "reflect", "past": "thought", "participle": "thought"}, "sentences": ["I *think* about my new job before saying yes."]}
+        {"lemma": "to think about", "pos": "verb", "details": {"note": "consider carefully", "past": "thought about", "participle": "thought about"}, "sentences": ["I *think about* my new job before saying yes."]}
         ],
         "nl": [
         {"lemma": "nadenken", "pos": "verb", "details": {"pastSingular": "dacht na", "pastPlural": "dachten na", "participle": "nagedacht", "auxiliary": "hebben"}, "sentences": ["Ik *denk* over mijn nieuwe baan *na* voordat ik ja zeg."]}
@@ -1709,13 +1709,13 @@
     },
     {
       "key": "hide",
-      "gloss": "hide (verb)",
+      "gloss": "hide (conceal, keep secret)",
       "entries": {
         "en": [
-        {"lemma": "to hide", "pos": "verb", "details": {"note": "keep out of sight", "past": "hid", "participle": "hidden"}, "sentences": ["The cat *hides* under the bed when visitors come."]}
+        {"lemma": "to hide", "pos": "verb", "details": {"note": "conceal, keep secret", "past": "hid", "participle": "hidden"}, "sentences": ["He *hides* his feelings from his family."]}
         ],
         "nl": [
-        {"lemma": "verbergen", "pos": "verb", "details": {"pastSingular": "verborg", "pastPlural": "verborgen", "participle": "verborgen", "auxiliary": "hebben"}, "sentences": ["De kat *verbergt* zich onder het bed als er bezoek komt."]}
+        {"lemma": "verbergen", "pos": "verb", "details": {"pastSingular": "verborg", "pastPlural": "verborgen", "participle": "verborgen", "auxiliary": "hebben"}, "sentences": ["Hij *verbergt* zijn gevoelens voor zijn familie."]}
         ]
       }
     },
@@ -1796,10 +1796,10 @@
       "gloss": "arrive (verb)",
       "entries": {
         "en": [
-        {"lemma": "to arrive", "pos": "verb", "details": {"past": "arrived", "participle": "arrived"}, "sentences": ["The train from Amsterdam *arrives* at six o'clock on platform five."]}
+        {"lemma": "to arrive", "pos": "verb", "details": {"past": "arrived", "participle": "arrived"}, "sentences": ["The train from Vienna *arrives* at six o'clock on platform five."]}
         ],
         "nl": [
-        {"lemma": "aankomen", "pos": "verb", "details": {"pastSingular": "kwam aan", "pastPlural": "kwamen aan", "participle": "aangekomen", "auxiliary": "zijn"}, "sentences": ["De trein uit Amsterdam *komt* om zes uur op spoor vijf *aan*."]}
+        {"lemma": "aankomen", "pos": "verb", "details": {"pastSingular": "kwam aan", "pastPlural": "kwamen aan", "participle": "aangekomen", "auxiliary": "zijn"}, "sentences": ["De trein uit Wenen *komt* om zes uur op spoor vijf *aan*."]}
         ]
       }
     },
@@ -1829,10 +1829,10 @@
     },
     {
       "key": "hide-put-out-of-sight",
-      "gloss": "hide (put out of sight)",
+      "gloss": "hide (put somewhere so nobody finds it)",
       "entries": {
         "en": [
-        {"lemma": "to hide", "pos": "verb", "details": {"note": "put out of sight", "past": "hid", "participle": "hidden"}, "sentences": ["I *hide* the birthday gift in the closet upstairs."]}
+        {"lemma": "to hide", "pos": "verb", "details": {"note": "put somewhere so nobody finds it", "past": "hid", "participle": "hidden"}, "sentences": ["I *hide* the birthday gift in the closet upstairs."]}
         ],
         "nl": [
         {"lemma": "verstoppen", "pos": "verb", "details": {"pastSingular": "verstopte", "pastPlural": "verstopten", "participle": "verstopt", "auxiliary": "hebben"}, "sentences": ["Ik *verstop* het verjaardagscadeau in de kast boven."]}
@@ -1940,10 +1940,10 @@
       "gloss": "visit (noun)",
       "entries": {
         "en": [
-        {"lemma": "visit", "pos": "noun", "details": {"plural": "visits"}, "sentences": ["The *visit* from my cousins is cozy this weekend."]}
+        {"lemma": "visit", "pos": "noun", "details": {"plural": "visits"}, "sentences": ["We look forward to my cousins' *visit* this weekend."]}
         ],
         "nl": [
-        {"lemma": "bezoek", "pos": "noun", "details": {"article": "het", "plural": "bezoeken"}, "sentences": ["Het *bezoek* van mijn neven is dit weekend echt gezellig."]}
+        {"lemma": "bezoek", "pos": "noun", "details": {"article": "het", "plural": "bezoeken"}, "sentences": ["Wij kijken uit naar het *bezoek* van mijn neven dit weekend."]}
         ]
       }
     },
@@ -2324,10 +2324,10 @@
       "gloss": "move (relocate)",
       "entries": {
         "en": [
-        {"lemma": "to move", "pos": "verb", "details": {"note": "relocate", "past": "moved", "participle": "moved"}, "sentences": ["For my new job, we *move* to Utrecht."]}
+        {"lemma": "to move", "pos": "verb", "details": {"note": "relocate", "past": "moved", "participle": "moved"}, "sentences": ["For my new job, we *move* to Singapore."]}
         ],
         "nl": [
-        {"lemma": "verhuizen", "pos": "verb", "details": {"pastSingular": "verhuisde", "pastPlural": "verhuisden", "participle": "verhuisd", "auxiliary": "zijn"}, "sentences": ["Voor mijn nieuwe baan *verhuizen* wij naar Utrecht."]}
+        {"lemma": "verhuizen", "pos": "verb", "details": {"pastSingular": "verhuisde", "pastPlural": "verhuisden", "participle": "verhuisd", "auxiliary": "zijn"}, "sentences": ["Voor mijn nieuwe baan *verhuizen* wij naar Singapore."]}
         ]
       }
     },
@@ -2432,7 +2432,7 @@
       "gloss": "force (verb)",
       "entries": {
         "en": [
-        {"lemma": "to force", "pos": "verb", "details": {"past": "forced", "participle": "forced"}, "sentences": ["The bad weather and closed road *force* them to stay."]}
+        {"lemma": "to force", "pos": "verb", "details": {"past": "forced", "participle": "forced"}, "sentences": ["The bad weather and closed road *force* them to stay home."]}
         ],
         "nl": [
         {"lemma": "dwingen", "pos": "verb", "details": {"pastSingular": "dwong", "pastPlural": "dwongen", "participle": "gedwongen", "auxiliary": "hebben"}, "sentences": ["Het slechte weer en de afgesloten weg *dwingen* hen thuis te blijven."]}
@@ -2579,7 +2579,7 @@
         {"lemma": "to look", "pos": "verb", "details": {"note": "appear", "past": "looked", "participle": "looked"}, "sentences": ["You *look* tired today, did you sleep badly?"]}
         ],
         "nl": [
-        {"lemma": "uitzien", "pos": "verb", "details": {"pastSingular": "zag uit", "pastPlural": "zagen uit", "participle": "uitgezien", "auxiliary": "hebben"}, "sentences": ["Je ziet er vandaag moe *uit*, heb je vannacht slecht geslapen?"]}
+        {"lemma": "uitzien", "pos": "verb", "details": {"pastSingular": "zag uit", "pastPlural": "zagen uit", "participle": "uitgezien", "auxiliary": "hebben"}, "sentences": ["Je *ziet* er vandaag moe *uit*, heb je slecht geslapen?"]}
         ]
       }
     },

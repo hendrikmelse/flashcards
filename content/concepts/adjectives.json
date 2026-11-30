@@ -1101,10 +1101,10 @@
     },
     {
       "key": "last-previous",
-      "gloss": "last (previous)",
+      "gloss": "previous (adjective)",
       "entries": {
         "en": [
-        {"lemma": "last", "pos": "adjective", "details": {"note": "previous"}, "sentences": ["Today's test covers this chapter and the *last* one."]}
+        {"lemma": "previous", "pos": "adjective", "sentences": ["Today's test covers this chapter and the *previous* one."]}
         ],
         "nl": [
         {"lemma": "vorig", "pos": "adjective", "sentences": ["De toets van vandaag gaat over dit hoofdstuk en het *vorige*."]}
@@ -1137,10 +1137,10 @@
     },
     {
       "key": "known",
-      "gloss": "known (adjective)",
+      "gloss": "well-known (adjective)",
       "entries": {
         "en": [
-        {"lemma": "known", "pos": "adjective", "sentences": ["He is *known* in this town for his bread."]}
+        {"lemma": "well-known", "pos": "adjective", "sentences": ["He is *well-known* in this town for his bread."]}
         ],
         "nl": [
         {"lemma": "bekend", "pos": "adjective", "sentences": ["Hij is in dit stadje *bekend* om zijn brood."]}
@@ -1515,7 +1515,7 @@
         {"lemma": "total", "pos": "adjective", "sentences": ["The *total* price of the trip is too high."]}
         ],
         "nl": [
-        {"lemma": "totaal", "pos": "adjective", "sentences": ["De *totaalprijs* van de reis is te hoog."]}
+        {"lemma": "totaal", "pos": "adjective", "sentences": ["De *totaal*prijs van de reis is te hoog."]}
         ]
       }
     },
@@ -2796,10 +2796,10 @@
       "gloss": "international (adjective)",
       "entries": {
         "en": [
-        {"lemma": "international", "pos": "adjective", "sentences": ["We land at an *international* airport near Amsterdam."]}
+        {"lemma": "international", "pos": "adjective", "sentences": ["We land at an *international* airport near London."]}
         ],
         "nl": [
-        {"lemma": "internationaal", "pos": "adjective", "sentences": ["Wij landen op een *internationaal* vliegveld bij Amsterdam."]}
+        {"lemma": "internationaal", "pos": "adjective", "sentences": ["Wij landen op een *internationaal* vliegveld bij Londen."]}
         ]
       }
     },

@@ -938,10 +938,10 @@
     },
     {
       "key": "fire-blaze",
-      "gloss": "fire (blaze)",
+      "gloss": "fire (destructive event)",
       "entries": {
         "en": [
-        {"lemma": "fire", "pos": "noun", "details": {"note": "blaze", "plural": "fires"}, "sentences": ["A big *fire* burns in the old factory."]}
+        {"lemma": "fire", "pos": "noun", "details": {"note": "destructive event", "plural": "fires"}, "sentences": ["A big *fire* burns in the old factory."]}
         ],
         "nl": [
         {"lemma": "brand", "pos": "noun", "details": {"article": "de", "plural": "branden"}, "sentences": ["Een grote *brand* woedt in de oude fabriek."]}
@@ -4037,10 +4037,10 @@
       "gloss": "capital (city)",
       "entries": {
         "en": [
-        {"lemma": "capital", "pos": "noun", "details": {"note": "city", "plural": "capitals"}, "sentences": ["Amsterdam is the *capital* of the Netherlands, with many tourists."]}
+        {"lemma": "capital", "pos": "noun", "details": {"note": "city", "plural": "capitals"}, "sentences": ["Rome is the *capital* of Italy, with many tourists."]}
         ],
         "nl": [
-        {"lemma": "hoofdstad", "pos": "noun", "details": {"article": "de", "plural": "hoofdsteden"}, "sentences": ["Amsterdam is de *hoofdstad* van Nederland, met veel toeristen."]}
+        {"lemma": "hoofdstad", "pos": "noun", "details": {"article": "de", "plural": "hoofdsteden"}, "sentences": ["Rome is de *hoofdstad* van Italië, met veel toeristen."]}
         ]
       }
     },

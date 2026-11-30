@@ -32,12 +32,15 @@ export async function submitReview(
   now: Date,
 ): Promise<ReviewOutcome> {
   return db.transaction(async (tx): Promise<ReviewOutcome> => {
-    const [card] = await tx
-      .select()
+    // The owner's time zone comes along with the card, in the same query.
+    const [row] = await tx
+      .select({ card: userCards, timezone: users.timezone })
       .from(userCards)
+      .innerJoin(users, eq(users.id, userCards.userId))
       .where(and(eq(userCards.id, input.userCardId), eq(userCards.userId, userId)))
-      .for("update");
-    if (!card) return { kind: "not_found" };
+      .for("update", { of: userCards });
+    if (!row) return { kind: "not_found" };
+    const { card } = row;
 
     const [prior] = await tx
       .select()
@@ -64,8 +67,7 @@ export async function submitReview(
     }
 
     // Cards in review come due at the start of a study day, in the user's time zone.
-    const [owner] = await tx.select({ timezone: users.timezone }).from(users).where(eq(users.id, userId));
-    const timeZone = owner?.timezone ?? "UTC";
+    const timeZone = row.timezone;
     const next = scheduler.review(card, input.rating, now, {
       dayStart: (date) => studyDayStart(date, timeZone),
     });

@@ -30,11 +30,11 @@
       "gloss": "they",
       "entries": {
         "en": [
-        {"lemma": "they", "pos": "pronoun", "sentences": ["*They* live in Utrecht near the old canal."]}
+        {"lemma": "they", "pos": "pronoun", "sentences": ["*They* live in Venice near the old canal."]}
         ],
         "nl": [
-        {"lemma": "zij", "pos": "pronoun", "details": {"note": "nadruk, meervoud onderwerp"}, "sentences": ["*Zij* wonen in Utrecht, vlak bij de oude gracht."]},
-        {"lemma": "ze", "pos": "pronoun", "details": {"note": "gewoon, meervoud onderwerp"}, "sentences": ["*Ze* wonen in Utrecht, vlak bij de oude gracht."]}
+        {"lemma": "zij", "pos": "pronoun", "details": {"note": "nadruk, meervoud onderwerp"}, "sentences": ["*Zij* wonen in Venetië, vlak bij de oude gracht."]},
+        {"lemma": "ze", "pos": "pronoun", "details": {"note": "gewoon, meervoud onderwerp"}, "sentences": ["*Ze* wonen in Venetië, vlak bij de oude gracht."]}
         ]
       }
     },
@@ -383,10 +383,10 @@
       "gloss": "somewhere (pronoun)",
       "entries": {
         "en": [
-        {"lemma": "somewhere", "pos": "pronoun", "sentences": ["He lives *somewhere* in Utrecht, near the old canal."]}
+        {"lemma": "somewhere", "pos": "pronoun", "sentences": ["He lives *somewhere* in Sydney, near the old harbour."]}
         ],
         "nl": [
-        {"lemma": "ergens", "pos": "pronoun", "sentences": ["Hij woont *ergens* in Utrecht, vlak bij de oude gracht."]}
+        {"lemma": "ergens", "pos": "pronoun", "sentences": ["Hij woont *ergens* in Sydney, vlak bij de oude haven."]}
         ]
       }
     },
@@ -721,10 +721,10 @@
       "gloss": "at, around (time)",
       "entries": {
         "en": [
-        {"lemma": "at, around", "pos": "preposition", "details": {"note": "time"}, "sentences": ["The train to Utrecht leaves *at* ten o'clock sharp."]}
+        {"lemma": "at, around", "pos": "preposition", "details": {"note": "time"}, "sentences": ["The train to Paris leaves *at* ten o'clock sharp."]}
         ],
         "nl": [
-        {"lemma": "om", "pos": "preposition", "sentences": ["De trein naar Utrecht vertrekt precies *om* tien uur."]}
+        {"lemma": "om", "pos": "preposition", "sentences": ["De trein naar Parijs vertrekt precies *om* tien uur."]}
         ]
       }
     },
@@ -745,10 +745,10 @@
       "gloss": "out of, from (preposition)",
       "entries": {
         "en": [
-        {"lemma": "out of, from", "pos": "preposition", "sentences": ["My neighbour comes *from* a small town near Amsterdam."]}
+        {"lemma": "out of, from", "pos": "preposition", "sentences": ["My neighbour comes *from* a small town near Rome."]}
         ],
         "nl": [
-        {"lemma": "uit", "pos": "preposition", "sentences": ["Mijn buurman komt *uit* een klein stadje bij Amsterdam."]}
+        {"lemma": "uit", "pos": "preposition", "sentences": ["Mijn buurman komt *uit* een klein stadje bij Rome."]}
         ]
       }
     },
@@ -997,10 +997,10 @@
       "gloss": "via (preposition)",
       "entries": {
         "en": [
-        {"lemma": "via", "pos": "preposition", "sentences": ["To get to Groningen, we go *via* Utrecht by train."]}
+        {"lemma": "via", "pos": "preposition", "sentences": ["To get to Barcelona, we go *via* Paris by train."]}
         ],
         "nl": [
-        {"lemma": "via", "pos": "preposition", "sentences": ["Om naar Groningen te gaan, reizen we met de trein *via* Utrecht."]}
+        {"lemma": "via", "pos": "preposition", "sentences": ["Om naar Barcelona te gaan, reizen we met de trein *via* Parijs."]}
         ]
       }
     },
@@ -1441,10 +1441,10 @@
       "gloss": "how long (pronoun)",
       "entries": {
         "en": [
-        {"lemma": "how long", "pos": "pronoun", "sentences": ["*How long* do you stay in Amsterdam on this trip?"]}
+        {"lemma": "how long", "pos": "pronoun", "sentences": ["*How long* do you stay in New York on this trip?"]}
         ],
         "nl": [
-        {"lemma": "hoelang", "pos": "pronoun", "sentences": ["*Hoelang* blijf je tijdens deze reis in Amsterdam?"]}
+        {"lemma": "hoelang", "pos": "pronoun", "sentences": ["*Hoelang* blijf je tijdens deze reis in New York?"]}
         ]
       }
     },

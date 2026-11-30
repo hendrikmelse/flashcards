@@ -95,7 +95,7 @@ describe("looking at a card in full", () => {
     const back = within(within(dialog).getByRole("region", { name: "Back" }));
     expect(back.getByText("de hond")).toBeInTheDocument();
     expect(back.getByRole("img", { name: "Nederlands" })).toBeInTheDocument();
-    expect(within(dialog).getByText("English → Nederlands")).toBeInTheDocument();
+    expect(within(dialog).getByText("English to Nederlands")).toBeInTheDocument();
   });
 
   it("shows every example sentence, each on its own side", async () => {
@@ -184,7 +184,7 @@ describe("looking at a card in full", () => {
     const user = userEvent.setup();
     renderApp("/deck");
     const dialog = await open(user);
-    await user.click(within(dialog).getByText("English → Nederlands"));
+    await user.click(within(dialog).getByText("English to Nederlands"));
     expect(screen.getByRole("dialog")).toBeInTheDocument();
     await user.click(dialog.parentElement!); // the dimmed area around it
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();

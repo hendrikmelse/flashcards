@@ -1,4 +1,9 @@
+import { useQueryClient } from "@tanstack/react-query";
+import { useEffect } from "react";
 import { Navigate, Route, Routes, useParams } from "react-router";
+import { setSignedOutHandler } from "./api/client";
+import { endSession, useMe } from "./api/hooks";
+import { ReviewOutboxProvider, useReviewOutbox } from "./study/ReviewOutboxProvider";
 import { Layout } from "./components/Layout";
 import { ActiveLanguagesProvider } from "./components/ActiveLanguagesProvider";
 import { PublicOnly, RequireAdmin, RequireAuth } from "./components/guards";
@@ -28,9 +33,30 @@ function LegacyPacksRedirect() {
 export function App() {
   return (
     <ActiveLanguagesProvider>
-      <AppRoutes />
+      <ReviewOutboxProvider>
+        <SessionWatcher />
+        <AppRoutes />
+      </ReviewOutboxProvider>
     </ActiveLanguagesProvider>
   );
+}
+
+// A request refused for lack of a session, from anywhere in the app, signs the user out here (so they
+// are sent to the sign-in page rather than left on a page that no longer works). When they sign in
+// again, the answers that could not be saved meanwhile are sent without waiting for the next retry.
+function SessionWatcher() {
+  const qc = useQueryClient();
+  const outbox = useReviewOutbox();
+  const { data: user } = useMe();
+  useEffect(() => {
+    setSignedOutHandler(() => endSession(qc));
+    return () => setSignedOutHandler(null);
+  }, [qc]);
+  const userId = user?.id;
+  useEffect(() => {
+    if (userId) outbox.retry();
+  }, [userId, outbox]);
+  return null;
 }
 
 function AppRoutes() {

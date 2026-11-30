@@ -1,8 +1,8 @@
-import { interleaveNew, seededRandom, type Rating, type ReviewResponse, type StudyCardView } from "@flashcards/shared";
+import { interleaveNew, seededRandom, type Rating, type StudyCardView } from "@flashcards/shared";
 
-// The client-side model of one study session. The server decides what each
-// answer means (POST /reviews); this decides what to show next. A card answered
-// "Again" goes back into the queue a few cards later. A card answered Hard or Good
+// The client-side model of one study session. The server schedules each answer (POST /reviews, sent
+// in the background; see outbox.ts); this decides what to show next, without waiting for it. A card answered
+// "Again" goes back into the queue 10 to 15 cards later. A card answered Hard or Good
 // that is still being learned leaves the session, and is offered again, by the server, once it is
 // due. The session ends when the queue is empty.
 //
@@ -11,31 +11,20 @@ import { interleaveNew, seededRandom, type Rating, type ReviewResponse, type Stu
 // batch also says how many cards the server holds in all (`total`), which the number of cards left is
 // built on, so it does not depend on how many have been loaded and only goes down.
 
-/** With fewer cards than this left in the queue, an "Again" card goes to the very end. */
-const MIN_CARDS_BACK = 5;
-/** How far an "Again" card's position can wander from halfway, as a share of the queue. */
-const AGAIN_FUZZ = 0.2;
+/** An "Again" card returns after at least this many other cards. */
+const AGAIN_MIN_GAP = 10;
+/** ... and after at most this many. */
+const AGAIN_MAX_GAP = 15;
 
 /**
- * How many cards to show before an "Again" card returns, given how many are left in
- * the queue: halfway, but at least MIN_CARDS_BACK, with some jitter so a run of
- * missed cards doesn't come back in the order it left. With fewer than
- * MIN_CARDS_BACK left it returns after all of them. `random` is in [0, 1).
+ * How many cards to show before an "Again" card returns: 10 to 15, whatever the length of the queue,
+ * so it comes back soon enough to be remembered. With fewer cards than that left it returns after
+ * all of them. `random` is in [0, 1).
  */
 export function againPosition(queueLength: number, random: number): number {
-  if (queueLength < MIN_CARDS_BACK) return queueLength;
-  const base = Math.max(MIN_CARDS_BACK, Math.floor(queueLength / 2));
-  const spread = Math.max(1, Math.round(queueLength * AGAIN_FUZZ));
-  const jitter = Math.round((random * 2 - 1) * spread);
-  return Math.min(queueLength, Math.max(MIN_CARDS_BACK, base + jitter));
+  const gap = AGAIN_MIN_GAP + Math.floor(random * (AGAIN_MAX_GAP - AGAIN_MIN_GAP + 1));
+  return Math.min(queueLength, gap);
 }
-
-/**
- * With the server holding more cards than were loaded and fewer than this left in the queue, an
- * "Again" card waits for the next batch before it is slotted in, so it lands among enough other
- * cards instead of just behind the few that happen to be loaded.
- */
-export const REFILL_BELOW = 50;
 
 /** Puts an "Again" card back into a queue, a few cards later. */
 function insertAgain(queue: StudyCardView[], card: StudyCardView, random: number): StudyCardView[] {
@@ -53,8 +42,7 @@ export interface SessionStats {
 
 /**
  * The answer just given, kept so that it can be taken back: only the latest one. What the answer
- * changed that is simply put back is in `before`; the rest (the queue, the missed cards waiting for a
- * batch) is worked out again when it is undone.
+ * changed that is simply put back is in `before`; the rest (the queue) is worked out again when it is undone.
  */
 export interface LastAnswer {
   /** The card as it was shown, before the answer. */
@@ -93,10 +81,6 @@ export interface SessionState {
    * fetched when the queue runs dry, and are counted among the cards left in the meantime.
    */
   unlocked: number;
-  /** The last batch was full, so the server probably has more cards than are loaded. */
-  more: boolean;
-  /** Cards answered "Again" that are waiting for the next batch to arrive before they go back in. */
-  deferred: { card: StudyCardView; random: number }[];
   /** When the session began, as the server told us: later requests ask for cards due by then. */
   asOf: string | null;
   /**
@@ -121,8 +105,6 @@ export const initialState: SessionState = {
   ended: false,
   moreNew: 0,
   unlocked: 0,
-  more: false,
-  deferred: [],
   asOf: null,
   ahead: 0,
   lastAnswer: null,
@@ -133,7 +115,6 @@ export type Action =
       type: "fetched";
       cards: StudyCardView[];
       moreNew?: number;
-      more?: boolean;
       /** The server's time for this batch; the first one's becomes the session's `asOf`. */
       now?: string;
       /** Every card the server has for this session that has not been answered (see StudyResponse.total). */
@@ -155,8 +136,10 @@ export type Action =
   | { type: "reveal" }
   | { type: "acknowledgeRepeat" }
   | { type: "end" }
+  /** The answers cannot be saved for now, so the next cards cannot be asked for: if none is left, the session is over. */
+  | { type: "saveStalled" }
   /** `random` in [0, 1) is the jitter for where an "Again" card returns. */
-  | { type: "answered"; rating: Rating; result: ReviewResponse; random: number; clientReviewId?: string };
+  | { type: "answered"; rating: Rating; random: number; clientReviewId?: string };
 
 export function reducer(state: SessionState, action: Action): SessionState {
   switch (action.type) {
@@ -180,8 +163,7 @@ export function reducer(state: SessionState, action: Action): SessionState {
             { othersFirst: true },
           )
         : [...state.queue, ...fresh];
-      // Missed cards that were waiting for this batch go in now, among the cards that came with it.
-      const queue = state.deferred.reduce((q, d) => insertAgain(q, d.card, d.random), arrived);
+      const queue = arrived;
       // The cards the server has that are not in hand. Cards answered in this session are not among
       // the server's: their next due date is after the session began. The ones that are in hand and
       // unanswered, and the ones answered while the request was on its way, are, so take them off.
@@ -196,10 +178,8 @@ export function reducer(state: SessionState, action: Action): SessionState {
         ...state,
         fetchError: false,
         queue,
-        deferred: [],
         asOf: startedAt,
         ahead,
-        more: action.more ?? false,
         exhausted: fresh.length === 0 && queue.length === 0,
         // What was made room for has arrived with the batch (or is not coming).
         moreNew: action.moreNew ?? 0,
@@ -208,13 +188,7 @@ export function reducer(state: SessionState, action: Action): SessionState {
     }
 
     case "fetchFailed":
-      // The missed cards cannot wait for a batch that is not coming; put them back among what is loaded.
-      return {
-        ...state,
-        fetchError: true,
-        queue: state.deferred.reduce((q, d) => insertAgain(q, d.card, d.random), state.queue),
-        deferred: [],
-      };
+      return { ...state, fetchError: true };
 
     case "restart":
       return initialState;
@@ -246,6 +220,9 @@ export function reducer(state: SessionState, action: Action): SessionState {
     case "end":
       return state.ended ? state : { ...state, ended: true, lastAnswer: null };
 
+    case "saveStalled":
+      return state.queue.length === 0 && !state.current && !state.ended ? { ...state, ended: true, lastAnswer: null } : state;
+
     case "undoExpired":
       // A late timer for an answer that has since been replaced must not take the newer one away.
       return state.lastAnswer && (!action.clientReviewId || state.lastAnswer.clientReviewId === action.clientReviewId)
@@ -256,18 +233,17 @@ export function reducer(state: SessionState, action: Action): SessionState {
       const last = state.lastAnswer;
       if (!last || state.ended) return state;
       const id = last.card.id;
-      // The card may have been put back in the queue (missed) or held for the next batch: take it out,
+      // The card may have been put back in the queue (missed): take it out,
       // and if another card is showing already, it goes back to the front of the queue.
       const rest = state.queue.filter((c) => c.id !== id);
       const queue = state.current && state.current.id !== id ? [state.current, ...rest] : rest;
-      const dry = queue.length === 0 && state.deferred.length === 0;
+      const dry = queue.length === 0;
       return {
         ...state,
         current: last.card,
         revealed: true, // so it can be rated again straight away
         repeatNotice: false,
         queue,
-        deferred: state.deferred.filter((d) => d.card.id !== id),
         handled: last.wasHandled ? state.handled : state.handled.filter((h) => h !== id),
         stats: last.before.stats,
         lastAgainId: last.before.lastAgainId,
@@ -282,13 +258,12 @@ export function reducer(state: SessionState, action: Action): SessionState {
     case "answered": {
       const card = state.current;
       if (!card) return state;
-      const { rating, result, random } = action;
+      const { rating, random } = action;
 
-      const stillLearning = result.state === "learning" || result.state === "relearning";
-      const missed = rating === "again" && stillLearning; // it comes back later in this same session
-      const returning = { ...card, state: result.state };
-      // With more cards on the server than are loaded, and few loaded, fetch before slotting it in.
-      const defer = missed && state.more && !state.exhausted && state.queue.length < REFILL_BELOW;
+      // A missed card is always still being learned (or learned again, if it was known), so it comes
+      // back later in this same session. The server's answer is not needed to know that.
+      const missed = rating === "again";
+      const returning: StudyCardView = { ...card, state: card.state === "review" ? "relearning" : "learning" };
       // A new card that is already known does not use up the daily limit, so another one follows it.
       const makesRoom =
         card.state === "new" && (rating === "good" || rating === "easy") && state.unlocked < state.moreNew;
@@ -312,8 +287,7 @@ export function reducer(state: SessionState, action: Action): SessionState {
         revealed: false,
         repeatNotice: false,
         lastAgainId: missed ? card.id : null,
-        queue: missed && !defer ? insertAgain(state.queue, returning, random) : state.queue,
-        deferred: defer ? [...state.deferred, { card: returning, random }] : state.deferred,
+        queue: missed ? insertAgain(state.queue, returning, random) : state.queue,
         handled: state.handled.includes(card.id) ? state.handled : [...state.handled, card.id],
         unlocked: makesRoom ? state.unlocked + 1 : state.unlocked,
         stats: {
@@ -357,5 +331,5 @@ export function phaseOf(state: SessionState): Phase {
  * words that do not use up the daily limit, only to jump back up later.
  */
 export function remaining(state: SessionState): number {
-  return state.queue.length + state.deferred.length + (state.current ? 1 : 0) + state.ahead + state.unlocked;
+  return state.queue.length + (state.current ? 1 : 0) + state.ahead + state.unlocked;
 }
