@@ -173,31 +173,20 @@
       "gloss": "suddenly (adverb)",
       "entries": {
         "en": [
-        {"lemma": "suddenly", "pos": "adverb", "sentences": ["*Suddenly* it is dark because the power goes out."]}
+        {"lemma": "suddenly", "pos": "adverb", "sentences": ["*Suddenly* it is dark because the power goes out.", "*Suddenly* the lights go out in the hall."]}
         ],
         "nl": [
-        {"lemma": "ineens", "pos": "adverb", "sentences": ["*Ineens* is het donker omdat de stroom uitvalt."]}
-        ]
-      }
-    },
-    {
-      "key": "all-at-once",
-      "gloss": "all at once (adverb)",
-      "entries": {
-        "en": [
-        {"lemma": "all at once", "pos": "adverb", "sentences": ["*All at once* the lights go out in the hall."]}
-        ],
-        "nl": [
+        {"lemma": "ineens", "pos": "adverb", "sentences": ["*Ineens* is het donker omdat de stroom uitvalt."]},
         {"lemma": "opeens", "pos": "adverb", "sentences": ["*Opeens* gaan de lichten in de gang uit."]}
         ]
       }
     },
     {
       "key": "soon-shortly",
-      "gloss": "soon (shortly)",
+      "gloss": "soon (in the near future)",
       "entries": {
         "en": [
-        {"lemma": "soon", "pos": "adverb", "details": {"note": "shortly"}, "sentences": ["The new shop opens *soon* near our school."]}
+        {"lemma": "soon", "pos": "adverb", "details": {"note": "in the near future"}, "sentences": ["The new shop opens *soon* near our school."]}
         ],
         "nl": [
         {"lemma": "binnenkort", "pos": "adverb", "sentences": ["De nieuwe winkel opent *binnenkort* bij onze school."]}
@@ -470,10 +459,10 @@
     },
     {
       "key": "soon",
-      "gloss": "soon (adverb)",
+      "gloss": "shortly (adverb)",
       "entries": {
         "en": [
-        {"lemma": "soon", "pos": "adverb", "details": {"note": "before long"}, "sentences": ["Wait here, please, because the doctor is coming *soon*."]}
+        {"lemma": "shortly", "pos": "adverb", "sentences": ["Wait here, please, because the doctor is coming *shortly*."]}
         ],
         "nl": [
         {"lemma": "gauw", "pos": "adverb", "sentences": ["Wacht hier alsjeblieft, want de dokter komt *gauw*."]}
