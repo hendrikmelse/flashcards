@@ -1,4 +1,4 @@
-import { and, asc, count, eq, exists, getTableColumns, gte, inArray, isNull, lte, or, sql } from "drizzle-orm";
+import { and, asc, count, eq, exists, getTableColumns, gte, inArray, isNull, lte, not, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { interleaveNew, type EntryView } from "@flashcards/shared";
 import { loadEntries, loadSentences, sentencesOf } from "../content/queries.js";
@@ -205,9 +205,22 @@ export async function getStudyBatch(
     )
     .map((x) => x.card);
 
+  // The reverse card (same word, other direction) is part of this session: it was due when the
+  // session began, or it has been answered since. Being asked a word one way and then the other in one
+  // session is not much of a test of either.
+  const reverseInSession = or(
+    lte(reverse.dueAt, dueBy),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(reviewLogs)
+        .where(and(eq(reviewLogs.userCardId, reverse.id), isNull(reviewLogs.undoneAt), gte(reviewLogs.reviewedAt, dueBy))),
+    ),
+  );
   // A new card whose reverse (same word, other direction) is in review, or relearning
   // after a lapse, comes before other new cards: you have known the word one way, so
-  // learn it the other way now. A reverse still in its first learning steps doesn't count.
+  // learn it the other way now. A reverse still in its first learning steps doesn't count, and
+  // neither does one that is being studied in this session: then the new card is like any other.
   const reverseKnown = exists(
     db
       .select({ one: sql`1` })
@@ -219,6 +232,7 @@ export async function getStudyBatch(
           eq(reverse.fromLanguage, userCards.toLanguage),
           eq(reverse.toLanguage, userCards.fromLanguage),
           inArray(reverse.state, ["review", "relearning"]),
+          not(reverseInSession!),
         ),
       ),
   );
