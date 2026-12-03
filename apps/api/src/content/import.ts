@@ -283,12 +283,12 @@ async function syncEntries(
   for (const part of chunks(allEntryIds)) {
     await tx.delete(entrySentences).where(inArray(entrySentences.entryId, part));
   }
-  const links: { entryId: string; sentenceId: string }[] = [];
+  const links: { entryId: string; sentenceId: string; position: number }[] = [];
   for (const i of items) {
     const eId = entryId.get(entryKey(i.conceptId, i.language, i.lemma))!;
-    for (const text of i.sentences) {
-      links.push({ entryId: eId, sentenceId: sentenceId.get(sentenceKey(i.language, text))! });
-    }
+    i.sentences.forEach((text, position) => {
+      links.push({ entryId: eId, sentenceId: sentenceId.get(sentenceKey(i.language, text))!, position });
+    });
   }
   for (const part of chunks(links)) {
     await tx.insert(entrySentences).values(part).onConflictDoNothing();

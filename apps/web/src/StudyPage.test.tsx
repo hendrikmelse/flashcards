@@ -429,6 +429,66 @@ describe("a session's cards and the number left", () => {
     expect(document.querySelector(".study-wait hr")).toBeNull(); // no line when there is nothing to keep going with
     expect(screen.getByRole("link", { name: "Back to the dashboard" })).toHaveClass("button", "primary");
   });
+
+  it("counts what is ready only once the last answer is saved, so the card just answered is not offered", async () => {
+    const user = userEvent.setup();
+    batches([{ cards: [dog], total: 1 }]);
+    // The server counts dog as ready until it has the answer.
+    let saved = false;
+    let release!: () => void;
+    mock.handlers["POST /reviews"] = (body) =>
+      new Promise((resolve) => {
+        release = () => {
+          saved = true;
+          resolve(json(200, graduated((body as Body).userCardId)));
+        };
+      });
+    mock.handlers["GET /study/counts"] = () =>
+      json(200, { now: START, counts: { learning: saved ? 0 : 1, review: 0, new: 0 }, newLimitReached: false, tomorrow: 0 });
+    renderApp("/study");
+    await user.click(await screen.findByRole("button", { name: "Show answer" }));
+    await user.click(screen.getByRole("button", { name: "Easy" }));
+
+    expect(await screen.findByRole("heading", { name: "Session complete!" })).toBeInTheDocument();
+    await waitFor(() => expect(mock.calls).toContain("POST /reviews"));
+    expect(mock.calls).not.toContain("GET /study/counts");
+    // Meanwhile the tallies show, and the way on is held back (keeping its room) until the count is known.
+    expect(screen.getByText("Easy").nextSibling).toHaveTextContent("1");
+    const back = screen.getByRole("link", { name: "Back to the dashboard" });
+    expect(back.parentElement).toHaveClass("held-back");
+
+    act(() => release());
+    await waitFor(() => expect(back.parentElement).not.toHaveClass("held-back"));
+    expect(mock.calls).toContain("GET /study/counts");
+    expect(back).toHaveClass("button", "primary");
+    expect(screen.queryByRole("button", { name: "Keep studying" })).not.toBeInTheDocument();
+    expect(screen.queryByText(/became available/)).not.toBeInTheDocument();
+  });
+
+  it("holds the way on back until the count is known, so it does not jump when cards are ready", async () => {
+    const user = userEvent.setup();
+    batches([{ cards: [dog], total: 1 }]);
+    let answer!: () => void;
+    mock.handlers["GET /study/counts"] = () =>
+      new Promise((resolve) => {
+        answer = () =>
+          resolve(json(200, { now: START, counts: { learning: 2, review: 0, new: 0 }, newLimitReached: false, tomorrow: 0 }));
+      });
+    renderApp("/study");
+    await user.click(await screen.findByRole("button", { name: "Show answer" }));
+    await user.click(screen.getByRole("button", { name: "Easy" }));
+
+    expect(await screen.findByRole("heading", { name: "Session complete!" })).toBeInTheDocument();
+    await waitFor(() => expect(mock.calls).toContain("GET /study/counts"));
+    const back = screen.getByRole("link", { name: "Back to the dashboard" });
+    expect(back.parentElement).toHaveClass("held-back");
+    expect(document.querySelector(".study-wait hr")).toBeNull();
+
+    act(() => answer());
+    expect(await screen.findByRole("button", { name: "Keep studying" })).toBeInTheDocument();
+    expect(back.parentElement).not.toHaveClass("held-back");
+    expect(back).toHaveClass("link");
+  });
 });
 
 describe("undoing the last answer", () => {
@@ -745,6 +805,25 @@ describe("study session", () => {
     expect(screen.getByRole("button", { name: "Good" })).toHaveFocus();
     await user.keyboard("{Enter}");
     expect(reviews[0]).toMatchObject({ rating: "good" });
+  });
+
+  it("puts the next card in place of the one answered, with nothing in between", async () => {
+    const user = userEvent.setup();
+    renderApp("/study");
+    await user.click(await screen.findByRole("button", { name: "Show answer" }));
+
+    // Anything the page shows between the two cards; a render without a card would show "Loading…".
+    const shown: string[] = [];
+    const observer = new MutationObserver((records) => {
+      for (const r of records) r.addedNodes.forEach((n) => shown.push(n.textContent ?? ""));
+    });
+    observer.observe(document.body, { childList: true, subtree: true, characterData: true });
+    await user.click(screen.getByRole("button", { name: "Good" }));
+    expect(await screen.findByText("house")).toBeInTheDocument();
+    observer.disconnect();
+
+    expect(shown.filter((t) => t.includes("Loading"))).toEqual([]);
+    expect(screen.getByText(/1 left/)).toBeInTheDocument(); // the header stayed
   });
 
   it("carries on with the next card when saving fails, and sends it again by itself with the same id", async () => {

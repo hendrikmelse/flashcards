@@ -171,6 +171,9 @@ export const entrySentences = pgTable(
     sentenceId: uuid()
       .notNull()
       .references(() => sentences.id, { onDelete: "cascade" }),
+    // The sentence's place in the entry's list in the content files, so a card shows them in that
+    // order: the sentences of the two sides then line up as translations of each other.
+    position: integer().notNull().default(0),
   },
   (t) => [primaryKey({ columns: [t.entryId, t.sentenceId] })],
 );
