@@ -22,7 +22,7 @@ When the owner says this (or similar), run this loop:
 4. Discuss until the owner agrees on an approach. Do not implement before that.
 5. Implement it in the local checkout.
 6. Reply to the report and close it (closing is a write to production: only after the implementation is done, and for content fixes only after the merge, deploy and import).
-7. Repeat until no open reports remain. **Never ask the owner which report to take next:** after finishing one, pick the next yourself and go straight to step 3 with the details (what the report says, what you found in the code or content, what you would change and why, and any real decision for them). Ask only about decisions that are genuinely theirs, such as a trade-off between two approaches.
+7. Repeat until no open reports remain. **Never ask the owner which report to take next:** after finishing one, pick the next yourself and go straight to step 3 with the details (what the report says, what you found in the code or content, what you would change and why, and any real decision for them). Open that message with a short summary of what you changed for the report just finished (files, behaviour, tests, and whether it was replied to and closed or waits for the deploy). Ask only about decisions that are genuinely theirs, such as a trade-off between two approaches.
 
 Content fixes ship by merging, waiting for the deploy, then running the content import on production.
 
