@@ -9,9 +9,10 @@ import { endOfTomorrow, studyDayStart } from "./day.js";
 import { pickNew } from "./order.js";
 import { inPair, inScope, pairOf } from "./scope.js";
 
+// The other direction of a card's word: once to see whether it is known, once whether it was studied
+// today or is in the session.
 const reverse = alias(userCards, "reverse");
-// The other direction of a card's word, when looking for one that was first shown today.
-const introduced = alias(userCards, "introduced");
+const otherWay = alias(userCards, "other_way");
 
 interface StudyCard {
   id: string;
@@ -75,27 +76,6 @@ async function prepare(db: Db, userId: string, opts: Pick<Options, "pair">, now:
   const reviewDue = and(mine, eq(userCards.state, "review"), lte(userCards.dueAt, dueBy));
   const dayStart = studyDayStart(now, user.timezone);
   const isNew = and(mine, eq(userCards.state, "new"));
-  // A new card whose reverse (same word, other direction) was first shown today comes after the
-  // other new cards: seeing a word both ways in one day is not much of a test of either, and the
-  // second look would just be the first one again. It is still offered when there is nothing else
-  // new to show. Only a first look counts, whatever the answer.
-  const reverseIntroducedToday = exists(
-    db
-      .select({ one: sql`1` })
-      .from(reviewLogs)
-      .innerJoin(introduced, eq(introduced.id, reviewLogs.userCardId))
-      .where(
-        and(
-          eq(reviewLogs.userId, userId),
-          isNull(reviewLogs.undoneAt),
-          eq(reviewLogs.stateBefore, "new"),
-          gte(reviewLogs.reviewedAt, dayStart),
-          eq(introduced.conceptId, userCards.conceptId),
-          eq(introduced.fromLanguage, userCards.toLanguage),
-          eq(introduced.toLanguage, userCards.fromLanguage),
-        ),
-      ),
-  );
 
   // The daily new-card limit is per language pair, not per direction: it counts the cards the
   // user saw for the first time in the pair since the study day began and had to learn. A new card marked
@@ -129,7 +109,7 @@ async function prepare(db: Db, userId: string, opts: Pick<Options, "pair">, now:
     learningDue,
     reviewDue,
     isNew,
-    reverseIntroducedToday,
+    dayStart,
     counts,
     // There are new cards, but today's allowance of them has been used up (or is nothing).
     newLimitReached: newAllowed === 0 && newInDeck > 0,
@@ -186,7 +166,7 @@ export async function getStudyBatch(
   // A card answered in this session is due again after the session began, so asking as of its start
   // leaves out exactly the cards already answered, and what is left is what remains to be studied.
   const dueBy = opts.asOf && opts.asOf < now ? opts.asOf : now;
-  const { learningDue, reviewDue, isNew, reverseIntroducedToday, counts, newInDeck } = await prepare(
+  const { learningDue, reviewDue, isNew, dayStart, counts, newInDeck } = await prepare(
     db,
     userId,
     opts,
@@ -205,22 +185,43 @@ export async function getStudyBatch(
     )
     .map((x) => x.card);
 
-  // The reverse card (same word, other direction) is part of this session: it was due when the
-  // session began, or it has been answered since. Being asked a word one way and then the other in one
-  // session is not much of a test of either.
-  const reverseInSession = or(
-    lte(reverse.dueAt, dueBy),
-    exists(
-      db
-        .select({ one: sql`1` })
-        .from(reviewLogs)
-        .where(and(eq(reviewLogs.userCardId, reverse.id), isNull(reviewLogs.undoneAt), gte(reviewLogs.reviewedAt, dueBy))),
-    ),
+  // A new card is held back, after all the other new cards, when its word's other direction is in this
+  // session or was studied today: it was due when the session began (it is in the queue), or it was
+  // answered today, or since the session began, in any way (an answer that was undone does not count).
+  // Seeing a word both ways on one day is not much of a test of either, the second look being the
+  // first one again. It is still offered when there is nothing else new to show.
+  const since = dueBy < dayStart ? dueBy : dayStart;
+  const reverseHeld = exists(
+    db
+      .select({ one: sql`1` })
+      .from(otherWay)
+      .where(
+        and(
+          eq(otherWay.userId, userCards.userId),
+          eq(otherWay.conceptId, userCards.conceptId),
+          eq(otherWay.fromLanguage, userCards.toLanguage),
+          eq(otherWay.toLanguage, userCards.fromLanguage),
+          or(
+            and(not(eq(otherWay.state, "new")), lte(otherWay.dueAt, dueBy)),
+            exists(
+              db
+                .select({ one: sql`1` })
+                .from(reviewLogs)
+                .where(
+                  and(
+                    eq(reviewLogs.userCardId, otherWay.id),
+                    isNull(reviewLogs.undoneAt),
+                    gte(reviewLogs.reviewedAt, since),
+                  ),
+                ),
+            ),
+          ),
+        ),
+      ),
   );
-  // A new card whose reverse (same word, other direction) is in review, or relearning
+  // Otherwise a new card whose reverse (same word, other direction) is in review, or relearning
   // after a lapse, comes before other new cards: you have known the word one way, so
-  // learn it the other way now. A reverse still in its first learning steps doesn't count, and
-  // neither does one that is being studied in this session: then the new card is like any other.
+  // learn it the other way now. A reverse still in its first learning steps doesn't count.
   const reverseKnown = exists(
     db
       .select({ one: sql`1` })
@@ -232,7 +233,6 @@ export async function getStudyBatch(
           eq(reverse.fromLanguage, userCards.toLanguage),
           eq(reverse.toLanguage, userCards.fromLanguage),
           inArray(reverse.state, ["review", "relearning"]),
-          not(reverseInSession!),
         ),
       ),
   );
@@ -241,12 +241,12 @@ export async function getStudyBatch(
   const candidates =
     counts.new > 0
       ? await db
-          .select({ ...getTableColumns(userCards), held: sql<boolean>`${reverseIntroducedToday}` })
+          .select({ ...getTableColumns(userCards), held: sql<boolean>`${reverseHeld}` })
           .from(userCards)
           .where(isNew)
           .orderBy(
-            // Last: cards whose reverse was first shown today. First: cards whose reverse is known.
-            sql`(case when ${reverseIntroducedToday} then 2 when ${reverseKnown} then 0 else 1 end)`,
+            // Last: cards whose reverse is in the session or was studied today. First: cards whose reverse is known.
+            sql`(case when ${reverseHeld} then 2 when ${reverseKnown} then 0 else 1 end)`,
             asc(userCards.addedAt),
             asc(userCards.sortKey),
             asc(userCards.id),

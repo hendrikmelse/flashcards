@@ -5,7 +5,7 @@
  * (A word's other direction is meant to wait until the day after the first one is shown, so two
  * directions of one word are only offered together when there is nothing else new.)
  *
- * A card marked `held` (its word's other direction was first shown today) is never one of the
+ * A card marked `held` (its word's other direction is in the session or was studied today) is never one of the
  * first cards: it comes after all the others.
  *
  * `candidates` must hold at least `2 * limit` of the cards, or all of them: that is always enough

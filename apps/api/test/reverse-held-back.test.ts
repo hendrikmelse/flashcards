@@ -11,8 +11,8 @@ import { concepts, languages, reviewLogs, userCards, users } from "../src/db/sch
 import { seedLanguages } from "../src/db/seed.js";
 
 // A word is not shown both ways on the same study day if there is anything else new to show: once
-// one direction has had its first look, the other goes to the back of the new cards. With nothing
-// else new, it is still offered.
+// one direction has been studied today (a first look or a review), or is in the session being
+// studied, the other goes to the back of the new cards. With nothing else new, it is still offered.
 
 let app: FastifyInstance;
 let pg: PGlite;
@@ -183,7 +183,7 @@ describe("a new card whose reverse was first shown today", () => {
     expect(await newOrder(u.cookies)("&pair=en-nl")).toEqual([w(0, "en"), w(1, "en"), w(0, "nl"), w(1, "nl")]);
   });
 
-  it("is not moved back by a card that was reviewed again, only by a first look", async () => {
+  it("is moved back by a card that was reviewed again today, not only by a first look", async () => {
     const u = await newUser("again@example.com");
     await addBothWays(u.id, 2);
     const forward = first((await sessionOf(u.cookies)()).cards, "en", 0);
@@ -193,13 +193,13 @@ describe("a new card whose reverse was first shown today", () => {
     const due = (await sessionOf(u.cookies)()).cards.find((c) => c.id === forward.id)!;
     await answer(u.cookies, due); // shown again today, but not for the first time
 
-    // Word 0 is now in review, so its reverse goes to the front (the usual rule), not the back.
-    expect(await newOrder(u.cookies)()).toEqual([w(0, "nl"), w(1, "en"), w(1, "nl")]);
+    // Word 0 is known, but it was studied today (in an earlier session), so its reverse waits for another day.
+    expect(await newOrder(u.cookies)()).toEqual([w(1, "en"), w(1, "nl"), w(0, "nl")]);
   });
 
   describe("a known reverse that is part of the session", () => {
     // Word 0 is known one way (in review). Its other direction is only put first when the known card is
-    // not being studied now: otherwise the word would be asked both ways in one session.
+    // not being studied now: otherwise it goes last, or the word would be asked both ways in one session.
     async function wordKnown(email: string, dueAt: Date) {
       const u = await newUser(email);
       await addBothWays(u.id, 2);
@@ -208,10 +208,9 @@ describe("a new card whose reverse was first shown today", () => {
       return { u, forward };
     }
 
-    it("is not put first when the known card is due in this session", async () => {
+    it("goes last when the known card is due in this session", async () => {
       const { u } = await wordKnown("in-session@example.com", new Date(Date.now() - 60_000));
-      // The usual order: as added, so word 1's forward card comes before word 0's reverse.
-      expect((await newOrder(u.cookies)())[0]).toBe(w(1, "en"));
+      expect(await newOrder(u.cookies)()).toEqual([w(1, "en"), w(1, "nl"), w(0, "nl")]);
     });
 
     it("is put first when the known card is not due until later", async () => {
@@ -219,12 +218,27 @@ describe("a new card whose reverse was first shown today", () => {
       expect((await newOrder(u.cookies)())[0]).toBe(w(0, "nl"));
     });
 
-    it("is not put first in a later batch of a session in which the known card was answered", async () => {
+    it("goes last in a later batch of the session, and in later sessions that day, once the known card is answered", async () => {
       const { u, forward } = await wordKnown("answered-since@example.com", new Date(Date.now() - 60_000));
       const began = new Date(Date.now() - 5_000).toISOString();
       await answer(u.cookies, forward); // now due days from now, but it was studied in this session
-      expect((await newOrder(u.cookies)(`&asOf=${began}`))[0]).toBe(w(1, "en"));
-      // A session that starts afterwards is a different one, and the word is known by then.
+      expect(await newOrder(u.cookies)(`&asOf=${began}`)).toEqual([w(1, "en"), w(1, "nl"), w(0, "nl")]);
+      // A session that starts afterwards, on the same day: the word was still studied today.
+      expect(await newOrder(u.cookies)()).toEqual([w(1, "en"), w(1, "nl"), w(0, "nl")]);
+      // The next day the word is known and was not studied that day: its other direction comes first.
+      await longAgo(u.id);
+      expect((await newOrder(u.cookies)())[0]).toBe(w(0, "nl"));
+    });
+
+    it("is not held back by an answer that was undone", async () => {
+      // Due in the past (so it can be answered), and answered, then taken back: due again as before.
+      const { u, forward } = await wordKnown("undone@example.com", new Date(Date.now() - 60_000));
+      const clientReviewId = crypto.randomUUID();
+      const cookies = u.cookies;
+      await app.inject({ method: "POST", url: "/reviews", payload: { userCardId: forward.id, clientReviewId, rating: "good" }, cookies });
+      expect((await app.inject({ method: "POST", url: "/reviews/undo", payload: { clientReviewId }, cookies })).statusCode).toBe(200);
+      // Not due until tomorrow, and the only answer today was undone: the word counts as not studied today.
+      await db.update(userCards).set({ dueAt: new Date(Date.now() + 86_400_000) }).where(eq(userCards.id, forward.id));
       expect((await newOrder(u.cookies)())[0]).toBe(w(0, "nl"));
     });
   });
