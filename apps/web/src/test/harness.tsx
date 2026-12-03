@@ -4,7 +4,9 @@ import { MemoryRouter } from "react-router";
 import { vi } from "vitest";
 import { App } from "../App";
 
-export type Handler = (body: unknown) => { status: number; body?: unknown };
+type Reply = { status: number; body?: unknown };
+/** A handler may answer later (a promise), to hold a request open while a test looks at what happens meanwhile. */
+export type Handler = (body: unknown) => Reply | Promise<Reply>;
 export const json = (status: number, body?: unknown) => ({ status, body });
 
 export const USER = {
@@ -101,7 +103,7 @@ export function installMockApi() {
       mock.requests.push(`${method} ${full}`);
       const handler = mock.handlers[key] ?? mock.handlers[`${method} ${path.split("?")[0]}`];
       if (!handler) throw new Error(`Unexpected request: ${key}`);
-      const { status, body } = handler(init?.body ? JSON.parse(String(init.body)) : undefined);
+      const { status, body } = await handler(init?.body ? JSON.parse(String(init.body)) : undefined);
       return new Response(status === 204 ? null : JSON.stringify(body ?? {}), {
         status,
         headers: { "content-type": "application/json" },

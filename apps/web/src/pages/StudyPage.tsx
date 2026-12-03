@@ -165,6 +165,9 @@ function useStudySession() {
       timeTakenMs: Math.max(0, Date.now() - shownAt.current),
     });
     dispatch({ type: "answered", rating, random: Math.random(), clientReviewId });
+    // The next card in the same render: left to the effect above, it would come a render later, and
+    // the browser would paint the page without a card ("Loading…") in between: a flash on every answer.
+    dispatch({ type: "pick" });
   }
 
   return {
@@ -498,6 +501,7 @@ function SessionComplete({
   viewed: number;
   onKeepGoing: () => void;
 }) {
+  // Null until known: the answer may take a moment to save on a slow connection.
   const ready = useReadyCount();
   return (
     <div className="study-wait">
@@ -511,10 +515,12 @@ function SessionComplete({
           </div>
         ))}
       </dl>
-      <ReadyAgain ready={ready} onKeepGoing={onKeepGoing} />
-      <p>
+      {ready !== null && <ReadyAgain ready={ready} onKeepGoing={onKeepGoing} />}
+      {/* Until the count is known the way on is held back, though its room is kept, so it does not
+          show as the main action and then turn into a link, with "Keep studying" pushing it down. */}
+      <p className={ready === null ? "held-back" : undefined}>
         {/* The way on when there is nothing to keep studying; a quiet link when there is. */}
-        <Link to="/" className={ready > 0 ? "link" : "button primary"}>
+        <Link to="/" className={ready ? "link" : "button primary"}>
           Back to the dashboard
         </Link>
       </p>
@@ -524,14 +530,21 @@ function SessionComplete({
 
 // A session studies the cards that were due when it began, so a card still being learned (due again in
 // a few minutes) or one that fell due in the meantime is not in it. Offer them, if any are ready now.
-function useReadyCount(): number {
+// The last answer is often still on its way when the session ends, and until the server has it, it
+// counts that card as ready: so ask once every answer is saved. If they cannot be saved for now, offer
+// nothing, as the count would be wrong (the summary says answers are waiting).
+function useReadyCount(): number | null {
   const { pair } = useActiveLanguages();
+  const outbox = useReviewOutbox();
   const ready = useQuery({
     queryKey: ["study", "counts", pair, "after-session"],
-    queryFn: () => api<StudyCountsResponse>(`/study/counts?pair=${pair}`),
+    queryFn: async (): Promise<StudyCountsResponse | null> =>
+      (await outbox.drained()) ? api<StudyCountsResponse>(`/study/counts?pair=${pair}`) : null,
     staleTime: 0,
     gcTime: 0,
   });
+  if (ready.isPending) return null;
+  // Not loaded, or the answers cannot be saved for now: offer nothing.
   const { learning, review, new: fresh } = ready.data?.counts ?? { learning: 0, review: 0, new: 0 };
   return learning + review + fresh;
 }

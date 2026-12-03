@@ -1664,6 +1664,11 @@ a.button.secondary {
   margin: 0 0 1.25rem;
 }
 
+/* Keeps its room but is not shown, nor reachable by keyboard or screen reader. */
+.study-wait .held-back {
+  visibility: hidden;
+}
+
 .study-again p {
   margin: 0 0 0.9rem;
   font-size: 1.25rem;
