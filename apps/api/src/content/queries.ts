@@ -93,12 +93,13 @@ export const sentenceKey = (conceptId: string, language: string, lemma: string) 
   `${conceptId}:${language}:${lemma}`;
 
 // Example sentences attached to a concept's entries, keyed by sentenceKey() (an entry is one lemma
-// of a concept in a language). Capped per entry; sentences are in the entry's language.
+// of a concept in a language). Capped per entry; sentences are in the entry's language, in the order
+// of the content files, so the sentences of a card's two sides line up.
 export async function loadSentences(
   db: Db,
   conceptIds: string[],
   languages: string[],
-  cap = 2,
+  cap = 3,
 ): Promise<Map<string, string[]>> {
   const out = new Map<string, string[]>();
   if (conceptIds.length === 0 || languages.length === 0) return out;
@@ -120,7 +121,7 @@ export async function loadSentences(
         eq(sentences.language, entries.language),
       ),
     )
-    .orderBy(asc(sentences.id));
+    .orderBy(asc(entrySentences.position), asc(sentences.id));
 
   for (const r of rows) {
     const key = sentenceKey(r.conceptId, r.language, r.lemma);

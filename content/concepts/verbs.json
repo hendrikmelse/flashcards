@@ -137,10 +137,10 @@
       "gloss": "speak (use a language)",
       "entries": {
         "en": [
-        {"lemma": "to speak", "pos": "verb", "details": {"past": "spoke", "participle": "spoken"}, "sentences": ["He *speaks* Dutch with his neighbours every morning."]}
+        {"lemma": "to speak", "pos": "verb", "details": {"past": "spoke", "participle": "spoken"}, "sentences": ["He *speaks* softly, so the baby keeps sleeping."]}
         ],
         "nl": [
-        {"lemma": "spreken", "pos": "verb", "details": {"pastSingular": "sprak", "pastPlural": "spraken", "participle": "gesproken", "auxiliary": "hebben"}, "sentences": ["Hij *spreekt* elke ochtend Nederlands met zijn buren."]}
+        {"lemma": "spreken", "pos": "verb", "details": {"pastSingular": "sprak", "pastPlural": "spraken", "participle": "gesproken", "auxiliary": "hebben"}, "sentences": ["Hij *spreekt* zacht, zodat de baby blijft slapen."]}
         ]
       }
     },
@@ -230,14 +230,15 @@
     },
     {
       "key": "must",
-      "gloss": "must (have to)",
+      "gloss": "must (have to, need to)",
       "entries": {
         "en": [
         {"lemma": "must", "pos": "verb", "details": {"defective": true}, "sentences": ["I *must* work late tonight because of the deadline."]},
-        {"lemma": "have to", "pos": "verb", "details": {"bare": true, "past": "had to", "participle": "had to"}, "sentences": ["We *have to* go now or miss the last bus."]}
+        {"lemma": "have to", "pos": "verb", "details": {"bare": true, "past": "had to", "participle": "had to"}, "sentences": ["We *have to* go now or miss the last bus."]},
+        {"lemma": "need to", "pos": "verb", "details": {"bare": true, "past": "needed to", "participle": "needed to"}, "sentences": ["I *need to* buy milk before the shop closes."]}
         ],
         "nl": [
-        {"lemma": "moeten", "pos": "verb", "details": {"pastSingular": "moest", "pastPlural": "moesten", "participle": "gemoeten", "auxiliary": "hebben", "present": {"ik": "moet", "jij": "moet", "hij": "moet", "wij": "moeten"}}, "sentences": ["Ik *moet* vanavond laat werken vanwege de deadline.", "Wij *moeten* nu gaan, anders missen we de laatste bus."]}
+        {"lemma": "moeten", "pos": "verb", "details": {"pastSingular": "moest", "pastPlural": "moesten", "participle": "gemoeten", "auxiliary": "hebben", "present": {"ik": "moet", "jij": "moet", "hij": "moet", "wij": "moeten"}}, "sentences": ["Ik *moet* vanavond laat werken vanwege de deadline.", "Wij *moeten* nu gaan, anders missen we de laatste bus.", "Ik *moet* melk kopen voordat de winkel dichtgaat."]}
         ]
       }
     },
@@ -378,10 +379,10 @@
       "gloss": "learn (gain knowledge)",
       "entries": {
         "en": [
-        {"lemma": "to learn", "pos": "verb", "details": {"past": "learned", "participle": "learned"}, "sentences": ["We *learn* Dutch words every evening after dinner."]}
+        {"lemma": "to learn", "pos": "verb", "details": {"past": "learned", "participle": "learned"}, "sentences": ["The children *learn* to swim in the lake this summer."]}
         ],
         "nl": [
-        {"lemma": "leren", "pos": "verb", "details": {"pastSingular": "leerde", "pastPlural": "leerden", "participle": "geleerd", "auxiliary": "hebben"}, "sentences": ["Wij *leren* elke avond na het eten Nederlandse woorden."]}
+        {"lemma": "leren", "pos": "verb", "details": {"pastSingular": "leerde", "pastPlural": "leerden", "participle": "geleerd", "auxiliary": "hebben"}, "sentences": ["De kinderen *leren* deze zomer zwemmen in het meer."]}
         ]
       }
     },
@@ -929,13 +930,14 @@
     },
     {
       "key": "need-to",
-      "gloss": "need to (verb)",
+      "gloss": "need to, have to (negative)",
       "entries": {
         "en": [
-        {"lemma": "need to", "pos": "verb", "details": {"bare": true, "past": "needed to", "participle": "needed to"}, "sentences": ["You do not *need to* come, we have enough help."]}
+        {"lemma": "need to (negative)", "pos": "verb", "details": {"bare": true, "past": "needed to", "participle": "needed to"}, "sentences": ["You do not *need to* come, we have enough help."]},
+        {"lemma": "have to (negative)", "pos": "verb", "details": {"bare": true, "past": "had to", "participle": "had to"}, "sentences": ["On Sunday I do not *have to* get up early."]}
         ],
         "nl": [
-        {"lemma": "hoeven", "pos": "verb", "details": {"pastSingular": "hoefde", "pastPlural": "hoefden", "participle": "gehoefd", "auxiliary": "hebben"}, "sentences": ["Je *hoeft* niet te komen, want we hebben genoeg hulp."]}
+        {"lemma": "hoeven", "pos": "verb", "details": {"pastSingular": "hoefde", "pastPlural": "hoefden", "participle": "gehoefd", "auxiliary": "hebben"}, "sentences": ["Je *hoeft* niet te komen, want we hebben genoeg hulp.", "Op zondag *hoef* ik niet vroeg op te staan."]}
         ]
       }
     },
@@ -4148,10 +4150,10 @@
       "gloss": "improve (verb)",
       "entries": {
         "en": [
-        {"lemma": "to improve", "pos": "verb", "details": {"past": "improved", "participle": "improved"}, "sentences": ["I *improve* my Dutch by reading the news."]}
+        {"lemma": "to improve", "pos": "verb", "details": {"past": "improved", "participle": "improved"}, "sentences": ["I *improve* my cooking skills by trying a new recipe every week."]}
         ],
         "nl": [
-        {"lemma": "verbeteren", "pos": "verb", "details": {"pastSingular": "verbeterde", "pastPlural": "verbeterden", "participle": "verbeterd", "auxiliary": "hebben"}, "sentences": ["Ik *verbeter* mijn Nederlands door het nieuws te lezen."]}
+        {"lemma": "verbeteren", "pos": "verb", "details": {"pastSingular": "verbeterde", "pastPlural": "verbeterden", "participle": "verbeterd", "auxiliary": "hebben"}, "sentences": ["Ik *verbeter* mijn kookkunsten door elke week een nieuw recept te proberen."]}
         ]
       }
     },

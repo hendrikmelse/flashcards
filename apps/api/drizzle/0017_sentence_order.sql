@@ -1,0 +1,1 @@
+ALTER TABLE "entry_sentences" ADD COLUMN "position" integer DEFAULT 0 NOT NULL;

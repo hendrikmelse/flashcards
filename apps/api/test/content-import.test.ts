@@ -13,6 +13,7 @@ import {
   type PackFile,
 } from "../src/content/content-schema.js";
 import { importContent } from "../src/content/import.js";
+import { loadSentences, sentenceKey } from "../src/content/queries.js";
 import { loadContent } from "../src/content/load.js";
 import { validateContent } from "../src/content/validate.js";
 import * as schema from "../src/db/schema.js";
@@ -384,6 +385,30 @@ describe("importContent", () => {
       .innerJoin(concepts, eq(concepts.id, packConcepts.conceptId))
       .orderBy(packConcepts.position);
     expect(order.map((r) => r.key)).toEqual(["water", "dog"]);
+  });
+
+  it("keeps an entry's sentences in the order of the files, and shows up to three", async () => {
+    const make = (nl: string[]) => {
+      const c = noun("dog", "dog", "hond");
+      c.entries["nl"]![0]!.sentences = nl;
+      return { concepts: [c], packs: [pack("t", ["dog"])] };
+    };
+    const texts = ["De *hond* rent.", "De *hond* slaapt.", "De *hond* eet."];
+    // Enough sentences that a random order (the ids are random) would show up.
+    const load = async () => {
+      const [dog] = await db.select().from(concepts).where(eq(concepts.key, "dog"));
+      return (await loadSentences(db, [dog!.id], ["nl"])).get(sentenceKey(dog!.id, "nl", "hond"));
+    };
+    await importContent(db, make(texts));
+    expect(await load()).toEqual(texts);
+
+    // Reordered in the file, reordered on the card.
+    const reordered = [texts[2]!, texts[0]!, texts[1]!];
+    await importContent(db, make(reordered));
+    expect(await load()).toEqual(reordered);
+
+    await importContent(db, make([...texts, "De *hond* blaft."]));
+    expect(await load()).toEqual(texts); // the fourth is not shown
   });
 
   it("gives a keyless legacy concept its key instead of duplicating it", async () => {
