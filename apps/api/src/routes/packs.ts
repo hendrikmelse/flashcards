@@ -273,7 +273,8 @@ export async function packRoutes(
 
   // Public. Finds words by lemma in either language of the direction, best
   // matches first (exact, then prefix, then anywhere in the word). Only concepts
-  // that can become a card in the direction are returned.
+  // that can become a card in the direction are returned. Without a term every
+  // such word is, alphabetically by its word in the language being learned from.
   app.get("/concepts/search", search, async (req, reply) => {
     const q = conceptSearchQuerySchema.safeParse(req.query);
     if (!q.success) return invalid(reply, q.error.issues);
@@ -319,9 +320,9 @@ export async function packRoutes(
       )
       .groupBy(entries.conceptId)
       .orderBy(
-        rank,
-        sql`min(length(${bare}))`,
-        sql`min(${bare})`,
+        ...(term === ""
+          ? [sql`min(case when ${entries.language} = ${fromLanguage} then ${bare} end)`]
+          : [rank, sql`min(length(${bare}))`, sql`min(${bare})`]),
         entries.conceptId,
       )
       .limit(limit + 1)
@@ -359,7 +360,7 @@ export async function packRoutes(
   });
 
   // Public. A word as a card in a direction, with all its example sentences: what the card view on
-  // the Add words page shows for a word that may not be in the deck yet.
+  // the deck's Words view shows for a word that may not be in the deck yet.
   app.get("/concepts/:id", read, async (req, reply) => {
     const p = uuidParamSchema.safeParse(req.params);
     const d = conceptCardQuerySchema.safeParse(req.query);

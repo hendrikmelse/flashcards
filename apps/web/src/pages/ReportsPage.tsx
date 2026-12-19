@@ -53,10 +53,10 @@ const wordOf = (r: MyReport) => (hasWord(r) ? r.front.map(displayLemma).join(", 
 type KindFilter = "all" | ReportKind;
 const KIND_FILTERS: { value: KindFilter; label: string }[] = [
   { value: "all", label: "All" },
-  { value: "card", label: "Word problems" },
+  { value: "card", label: "Words" },
   { value: "bug", label: "Bugs" },
-  { value: "suggestion", label: "Suggestions" },
-  { value: "pack_request", label: "Pack requests" },
+  { value: "suggestion", label: "Features" },
+  { value: "pack_request", label: "Packs" },
 ];
 
 // The forms on this page. (A pack request is sent from the pack search, where it is needed.)
@@ -236,7 +236,9 @@ export function ReportsPage() {
 
   const all = reports.data?.reports ?? [];
   const countStatus = (s: StatusFilter) => (s === "all" ? all.length : all.filter((r) => r.status === s).length);
-  const countKind = (k: KindFilter) => (k === "all" ? all.length : all.filter((r) => r.kind === k).length);
+  // The type counts follow the status filter, so each shows how many that button would list.
+  const inStatus = all.filter((r) => status === "all" || r.status === status);
+  const countKind = (k: KindFilter) => (k === "all" ? inStatus.length : inStatus.filter((r) => r.kind === k).length);
   const shown = all
     .filter((r) => (status === "all" || r.status === status) && (kind === "all" || r.kind === kind))
     .sort((a, b) => (order === "asc" ? 1 : -1) * compare(sort, a, b));

@@ -61,9 +61,6 @@ export function Layout() {
           <NavLink to="/deck" data-label="My deck">
             My deck
           </NavLink>
-          <NavLink to="/add-words" data-label="Add words">
-            Add words
-          </NavLink>
         </nav>
         <div className="account">
           <span className="email">{user?.name ? `Hi, ${user.name}` : user?.email}</span>

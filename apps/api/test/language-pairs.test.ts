@@ -109,7 +109,7 @@ describe("scoping to a language pair", () => {
   });
 
   it("offers cards of the pair only in a session", async () => {
-    const res = await get("/study?limit=50&pair=en-fr");
+    const res = await get("/study/new?pair=en-fr");
     const cards = res.json().cards as { fromLanguage: string; toLanguage: string }[];
     expect(cards).toHaveLength(5);
     expect(cards.every((c) => [c.fromLanguage, c.toLanguage].includes("fr"))).toBe(true);
@@ -166,7 +166,7 @@ describe("decks do not share a daily limit", () => {
     expect((await counts("?pair=en-fr")).counts.new).toBe(1);
 
     // Meeting a new English to Dutch card, and finding it hard, uses up that deck's limit...
-    const dutch = (await get("/study?limit=10&pair=en-nl")).json().cards[0];
+    const dutch = (await get("/study/new?pair=en-nl")).json().cards[0];
     const answered = await post("/reviews", {
       userCardId: dutch.id,
       clientReviewId: crypto.randomUUID(),

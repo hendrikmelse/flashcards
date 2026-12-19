@@ -58,7 +58,7 @@ const answer = (cookies: Cookies, userCardId: string, rating: string, clientRevi
 const undo = (cookies: Cookies, clientReviewId: string) =>
   app.inject({ method: "POST", url: "/reviews/undo", cookies, payload: { clientReviewId } });
 const cardRow = async (id: string) => (await db.select().from(userCards).where(eq(userCards.id, id)))[0]!;
-const firstCard = async (cookies: Cookies) => ((await get("/study?limit=50", cookies)).json().cards[0] as { id: string });
+const firstCard = async (cookies: Cookies) => ((await get("/study/new", cookies)).json().cards[0] as { id: string });
 
 describe("POST /reviews/undo", () => {
   it("puts the card back exactly as it was before the answer", async () => {
@@ -129,9 +129,9 @@ describe("POST /reviews/undo", () => {
     const { cookies } = await learner();
     const { id } = await firstCard(cookies);
     const { clientReviewId } = await answer(cookies, id, "good");
-    expect((await get("/study?limit=5", cookies)).json().firstSession).toBe(false);
+    expect((await get("/study", cookies)).json().firstSession).toBe(false);
     await undo(cookies, clientReviewId);
-    expect((await get("/study?limit=5", cookies)).json().firstSession).toBe(true);
+    expect((await get("/study", cookies)).json().firstSession).toBe(true);
   });
 
   it("only takes back the latest answer of a card, and then the one before it", async () => {
@@ -149,15 +149,13 @@ describe("POST /reviews/undo", () => {
     expect((await cardRow(id)).state).toBe("new");
   });
 
-  it("refuses once too long has passed, by the server's clock", async () => {
+  it("has no time limit: the latest answer can be taken back however long ago it was given", async () => {
     const { cookies } = await learner();
     const { id } = await firstCard(cookies);
     const { clientReviewId } = await answer(cookies, id, "good");
-    await db.update(reviewLogs).set({ reviewedAt: new Date(Date.now() - 61_000) }).where(eq(reviewLogs.clientReviewId, clientReviewId));
-    const res = await undo(cookies, clientReviewId);
-    expect(res.statusCode).toBe(409);
-    expect(res.json().error).toMatch(/too late/i);
-    expect((await cardRow(id)).state).not.toBe("new");
+    await db.update(reviewLogs).set({ reviewedAt: new Date(Date.now() - 86_400_000) }).where(eq(reviewLogs.clientReviewId, clientReviewId));
+    expect((await undo(cookies, clientReviewId)).statusCode).toBe(200);
+    expect((await cardRow(id)).state).toBe("new");
   });
 
   it("refuses an answer from before undo existed, which has nothing to restore it from", async () => {

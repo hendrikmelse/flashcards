@@ -23,14 +23,13 @@ describe("auth flow", () => {
     expect(await screen.findByRole("heading", { name: "Your deck" })).toBeInTheDocument();
   });
 
-  it("has Dashboard, Study, My deck, and Add words in the main navigation", async () => {
+  it("has Dashboard, Study, and My deck in the main navigation", async () => {
     mock.loggedIn = true;
     renderApp("/");
     const nav = await screen.findByRole("navigation", { name: "Main" });
-    expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Dashboard", "Study", "My deck", "Add words"]);
+    expect(within(nav).getAllByRole("link").map((l) => l.textContent)).toEqual(["Dashboard", "Study", "My deck"]);
     expect(within(nav).getByRole("link", { name: "Study" })).toHaveAttribute("href", "/study");
     expect(within(nav).getByRole("link", { name: "My deck" })).toHaveAttribute("href", "/deck");
-    expect(within(nav).getByRole("link", { name: "Add words" })).toHaveAttribute("href", "/add-words");
     // Studying also starts from the dashboard.
     expect((await screen.findAllByRole("link", { name: /^Start studying/ }))[0]!).toHaveAttribute("href", "/study");
   });
@@ -331,7 +330,7 @@ describe("Start studying in the page header", () => {
   it.each([
     ["/", "Dashboard"],
     ["/deck", "My deck"],
-    ["/add-words", "Add words"],
+    ["/deck/packs", "My deck"],
   ])("is above the navigation buttons at the top right of %s", async (route, heading) => {
     mock.loggedIn = true;
     renderApp(route);
@@ -376,7 +375,7 @@ describe("Start studying in the page header", () => {
   it.each([
     ["/", "Dashboard"],
     ["/deck", "My deck"],
-    ["/add-words", "Add words"],
+    ["/deck/packs", "My deck"],
   ])("is disabled on %s, saying so, when there is nothing to study", async (route, heading) => {
     mock.loggedIn = true;
     nothingReady();
@@ -465,7 +464,7 @@ describe("dashboard", () => {
     });
   });
 
-  it("uses the same header layout as the deck and Add words pages, so the buttons line up", async () => {
+  it("uses the same header layout as the deck pages, so the buttons line up", async () => {
     mock.loggedIn = true;
     mock.handlers["GET /deck"] = () =>
       json(200, {
@@ -485,7 +484,7 @@ describe("dashboard", () => {
     const expected = { head: "page-head", actions: "page-head-actions" };
     expect(await headerOf("/", "Dashboard")).toEqual(expected);
     expect(await headerOf("/deck", "My deck")).toEqual(expected);
-    expect(await headerOf("/add-words", "Add words")).toEqual(expected);
+    expect(await headerOf("/deck/packs", "My deck")).toEqual(expected);
   });
 
   it("puts View deck and Add more words at the top right, level with the heading", async () => {
@@ -506,14 +505,15 @@ describe("dashboard", () => {
     expect(screen.getAllByRole("link", { name: "Add more words" })).toHaveLength(1);
   });
 
-  it("keeps View deck and Add more words when the deck is empty, next to Browse words", async () => {
+  it("has View deck but not Add more words when the deck is empty, since Browse word packs goes there", async () => {
     mock.loggedIn = true;
     mock.handlers["GET /deck?limit=1"] = () =>
       json(200, { summary: { total: 0, new: 0, learning: 0, relearning: 0, review: 0, dueNow: 0 } });
     renderApp("/");
-    expect(await screen.findByRole("link", { name: "Browse words" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Browse word packs" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "View deck" })).toHaveAttribute("href", "/deck");
-    expect(screen.getByRole("link", { name: "Add more words" })).toHaveAttribute("href", "/add-words");
+    expect(screen.queryByRole("link", { name: "Add more words" })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Browse word packs" })).toHaveAttribute("href", "/deck/packs");
   });
 
   it("shows how the deck splits into review, learning, and new", async () => {
@@ -538,7 +538,7 @@ describe("dashboard", () => {
     // "Add more words" lives next to "View deck" at the top of the page, not in the hero.
     expect(within(hero).queryByRole("link", { name: "Add more words" })).not.toBeInTheDocument();
     expect(screen.getAllByRole("link", { name: "View deck" })[0]).toHaveAttribute("href", "/deck");
-    expect(screen.getByRole("link", { name: "Add more words" })).toHaveAttribute("href", "/add-words");
+    expect(screen.getByRole("link", { name: "Add more words" })).toHaveAttribute("href", "/deck/packs");
     expect(screen.getByRole("img", { name: /3 learning/ })).toBeInTheDocument();
   });
 
@@ -549,7 +549,7 @@ describe("dashboard", () => {
     renderApp("/");
     expect(await screen.findByText("No cards to study right now")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^Start studying/ })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Add more words" })).toHaveAttribute("href", "/add-words");
+    expect(screen.getByRole("link", { name: "Add more words" })).toHaveAttribute("href", "/deck/packs");
   });
 
   describe("with several decks", () => {
@@ -686,31 +686,12 @@ describe("dashboard", () => {
       mock.handlers["GET /deck?limit=1"] = () =>
         json(200, { summary: { total: 0, new: 0, learning: 0, relearning: 0, review: 0, dueNow: 0 } });
     });
-    const pack = (slug: string, id: string, name: string) => ({
-      id, slug, name, description: null, category: "common", conceptCount: 10,
-    });
-
-    it("points to the starter words first, with Browse words beside it", async () => {
-      mock.handlers["GET /packs"] = () =>
-        json(200, { packs: [pack("animals", "p-animals", "Animals"), pack("starter", "p-starter", "Starter words")] });
+    it("offers Browse word packs as the one main button", async () => {
       renderApp("/");
-      const starter = await screen.findByRole("link", { name: "Start with the starter words" });
-      expect(starter).toHaveAttribute("href", "/add-words/p-starter");
-      expect(starter).toHaveClass("primary");
-      expect(screen.getByRole("link", { name: "Browse words" })).toHaveClass("secondary");
-    });
-
-    it("keeps Browse words as the main button when there is no starter pack", async () => {
-      mock.handlers["GET /packs"] = () => json(200, { packs: [pack("animals", "p-animals", "Animals")] });
-      renderApp("/");
-      expect(await screen.findByRole("link", { name: "Browse words" })).toHaveClass("primary");
+      const browse = await screen.findByRole("link", { name: "Browse word packs" });
+      expect(browse).toHaveAttribute("href", "/deck/packs");
+      expect(browse).toHaveClass("primary");
       expect(screen.queryByRole("link", { name: "Start with the starter words" })).not.toBeInTheDocument();
-    });
-
-    it("still works when the packs cannot be loaded", async () => {
-      mock.handlers["GET /packs"] = () => json(500, { error: "boom" });
-      renderApp("/");
-      expect(await screen.findByRole("link", { name: "Browse words" })).toBeInTheDocument();
     });
 
     it("explains adding words and the answer buttons", async () => {

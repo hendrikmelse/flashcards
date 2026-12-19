@@ -55,8 +55,12 @@ async function addEachBothWays(userId: string, n: number) {
 const key = (c: Card) => `${c.conceptId}:${c.fromLanguage}>${c.toLanguage}`;
 const w = (i: number, from: "en" | "nl") => `${conceptIds[i]}:${from}>${from === "en" ? "nl" : "en"}`;
 
-const sessionOf = (cookies: { session: string }) => async (query = "") =>
-  (await app.inject({ method: "GET", url: `/study?limit=100${query}`, cookies })).json() as { cards: Card[]; counts: { new: number } };
+// A session's cards: the ones that are due, then the new ones, which come in a request of their own.
+const sessionOf = (cookies: { session: string }) => async (query = "") => {
+  const due = (await app.inject({ method: "GET", url: `/study?${query.slice(1)}`, cookies })).json() as { cards: Card[]; counts: { new: number } };
+  const fresh = (await app.inject({ method: "GET", url: `/study/new?${query.slice(1)}`, cookies })).json() as { cards: Card[] };
+  return { ...due, cards: [...due.cards, ...fresh.cards] };
+};
 const newOrder = (cookies: { session: string }) => async (query = "") =>
   (await sessionOf(cookies)(query)).cards.filter((c) => c.state === "new").map(key);
 const countsOf = (cookies: { session: string }) => async () =>
@@ -218,12 +222,9 @@ describe("a new card whose reverse was first shown today", () => {
       expect((await newOrder(u.cookies)())[0]).toBe(w(0, "nl"));
     });
 
-    it("goes last in a later batch of the session, and in later sessions that day, once the known card is answered", async () => {
+    it("goes last in later requests of the session, and in later sessions that day, once the known card is answered", async () => {
       const { u, forward } = await wordKnown("answered-since@example.com", new Date(Date.now() - 60_000));
-      const began = new Date(Date.now() - 5_000).toISOString();
-      await answer(u.cookies, forward); // now due days from now, but it was studied in this session
-      expect(await newOrder(u.cookies)(`&asOf=${began}`)).toEqual([w(1, "en"), w(1, "nl"), w(0, "nl")]);
-      // A session that starts afterwards, on the same day: the word was still studied today.
+      await answer(u.cookies, forward); // now due days from now, but it was studied today
       expect(await newOrder(u.cookies)()).toEqual([w(1, "en"), w(1, "nl"), w(0, "nl")]);
       // The next day the word is known and was not studied that day: its other direction comes first.
       await longAgo(u.id);

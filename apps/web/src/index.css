@@ -1372,19 +1372,28 @@ select.dropdown {
   overflow: hidden;
 }
 
-.toggle button {
+.toggle button,
+.toggle a {
   padding: 0.4rem 1rem;
   border: 0;
   background: var(--surface);
   color: var(--muted);
   cursor: pointer;
+  text-decoration: none;
 }
 
-.toggle button + button {
+.toggle button + button,
+.toggle a + a {
   border-left: 1px solid var(--border);
 }
 
-.toggle button[aria-pressed="true"] {
+/* The switch between the deck's views is made of links, so the page it shows is in the address. */
+.deck-views {
+  margin: 0 0 1rem;
+}
+
+.toggle button[aria-pressed="true"],
+.toggle a[aria-current="page"] {
   background: var(--accent);
   color: var(--accent-text);
 }
@@ -2275,7 +2284,7 @@ button.rating kbd {
 }
 
 /* The All filter flashing, to say the packs the search found are in other categories. Three pulses
-   of 0.5s, which is FLASH_MS in PacksPage. Without motion it is lit for the same time instead. */
+   of 0.5s, which is FLASH_MS in DeckPacks. Without motion it is lit for the same time instead. */
 .toggle button.flash {
   animation: toggle-flash 0.5s ease-in-out 3;
 }

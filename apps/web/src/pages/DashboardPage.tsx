@@ -2,9 +2,7 @@ import { Link } from "react-router";
 import { usePageTitle } from "../hooks/usePageTitle";
 import type { StudyCountsResponse } from "@flashcards/shared";
 import { useDashboard } from "../api/hooks";
-import { usePacks } from "../api/packs";
 import { PageHeadActions } from "../components/PageHeadActions";
-import { useActiveLanguages } from "../hooks/useActiveLanguages";
 import { formatUntil } from "../lib/relativeTime";
 
 function Stat({ label, value, tone }: { label: string; value: number; tone?: "new" | "learning" | "review" }) {
@@ -69,8 +67,8 @@ function GettingStarted() {
       <h2 className="section-title">How it works</h2>
       <ol className="steps">
         <li>
-          <strong>Add some words.</strong> Packs are ready-made lists, from everyday starter words
-          to the most common 5,000. Add a whole pack, or look up single words.
+          <strong>Add some words.</strong> Ready-made lists range from everyday starter words
+          to topic-specific word packs. Add a whole pack from Packs, or find single words under All words.
         </li>
         <li>
           <strong>Study a little each day.</strong> Reveal the answer, then say how it went: Again,
@@ -88,10 +86,6 @@ function GettingStarted() {
 export function DashboardPage() {
   usePageTitle("Dashboard");
   const { deck, study, stats } = useDashboard();
-  // The starter pack is where a new person is pointed first.
-  const packs = usePacks(useActiveLanguages().direction);
-  const starter = packs.data?.find((p) => p.slug === "starter");
-
   if (deck.isPending || study.isPending) return <p className="status">Loading…</p>;
   if (deck.isError || study.isError) {
     return <p className="status error">Could not load your dashboard. Please refresh.</p>;
@@ -111,9 +105,13 @@ export function DashboardPage() {
           <Link to="/deck" className="button secondary">
             View deck
           </Link>
-          <Link to="/add-words" className="button secondary">
-            Add more words
-          </Link>
+          {/* With an empty deck the hero below already offers the packs, so this would be a second
+              button to the same place. */}
+          {deck.data.summary.total > 0 && (
+            <Link to="/deck/packs" className="button secondary">
+              Add more words
+            </Link>
+          )}
         </PageHeadActions>
       </div>
 
@@ -125,13 +123,8 @@ export function DashboardPage() {
               Add a pack or a few words and what to study next will show up here.
             </p>
             <div className="hero-actions">
-              {starter && (
-                <Link to={`/add-words/${starter.id}`} className="button primary">
-                  Start with the starter words
-                </Link>
-              )}
-              <Link to="/add-words" className={`button ${starter ? "secondary" : "primary"}`}>
-                Browse words
+              <Link to="/deck/packs" className="button primary">
+                Browse word packs
               </Link>
             </div>
           </div>

@@ -1,7 +1,7 @@
 import { act, cleanup, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { installMockApi, json, mock, renderApp, sentence } from "./test/harness";
+import { installMockApi, json, mock, renderApp, serveStudy, sentence } from "./test/harness";
 
 const entry = (language: string, lemma: string, details: Record<string, unknown> = {}) => ({
   language,
@@ -52,11 +52,8 @@ const graduated = (id: string) => ({
   replayed: false,
 });
 
-function studyWith(cards: unknown[]) {
-  mock.handlers["GET /study?limit=100"] = () => {
-    studyCalls++;
-    return json(200, { now: "x", counts: { learning: 0, review: 0, new: cards.length }, cards });
-  };
+function studyWith<T extends { state: string }>(cards: T[]) {
+  serveStudy(cards, { onDue: () => studyCalls++ });
 }
 
 beforeEach(() => {
@@ -125,8 +122,7 @@ describe("ending a session early", () => {
   });
 
   it("does the same from the explanation shown in a first session", async () => {
-    mock.handlers["GET /study?limit=100"] = () =>
-      json(200, { now: "x", counts: { learning: 0, review: 0, new: 2 }, cards: [dog, house], firstSession: true });
+    serveStudy([dog, house], { firstSession: true });
     const user = userEvent.setup();
     renderApp("/study");
     await screen.findByRole("article", { name: "How studying works" });
@@ -301,26 +297,20 @@ describe("missed cards", () => {
 
 describe("the number of cards left", () => {
   const cat = { ...house, id: "card-cat", conceptId: "c3", front: [entry("en", "cat")], back: [entry("nl", "kat", { article: "de" })] };
-  // Like the server: the first batch is dog and house, with `moreNew` more waiting behind the daily
-  // limit. When the queue runs dry (the last card is on screen) it asks again, and gets what is still on
-  // offer: house, which is already being shown, and, if an answer made room, one more.
-  const withMoreNew = (moreNew: number, madeRoom = true) => {
+  // Like the server: dog and house to begin with, with `more` more new cards waiting behind the daily
+  // limit. When an answer makes room for one, the next request for new cards gets it (cat).
+  const withMore = (more: number) => {
     let calls = 0;
-    mock.handlers["GET /study?limit=100"] = () => {
+    serveStudy([]);
+    mock.handlers["GET /study/new"] = () => {
       calls++;
-      const cards = calls === 1 ? [dog, house] : madeRoom && moreNew > 0 ? [house, cat] : [house];
-      return json(200, {
-        now: "x",
-        counts: { learning: 0, review: 0, new: cards.length },
-        cards,
-        firstSession: false,
-        moreNew: calls === 1 ? moreNew : Math.max(0, moreNew - 1),
-      });
+      return json(200, calls === 1 ? { cards: [dog, house], more } : { cards: [cat], more: Math.max(0, more - 1) });
     };
   };
+  const newRequests = () => mock.requests.filter((r) => r.startsWith("GET /study/new"));
 
   it("does not count down when a new card is answered Good or Easy, as another new card is coming", async () => {
-    withMoreNew(4);
+    withMore(4);
     const user = userEvent.setup();
     renderApp("/study");
     expect(await screen.findByText(/2 left/)).toBeInTheDocument();
@@ -331,7 +321,7 @@ describe("the number of cards left", () => {
   });
 
   it("counts down when a new card is answered Hard, which uses up the daily limit", async () => {
-    withMoreNew(4, false);
+    withMore(4);
     const user = userEvent.setup();
     renderApp("/study");
     await user.click(await screen.findByRole("button", { name: "Show answer" }));
@@ -341,59 +331,84 @@ describe("the number of cards left", () => {
   });
 
   it("counts down as usual when there are no more new cards beyond the limit", async () => {
-    withMoreNew(0);
+    withMore(0);
     const user = userEvent.setup();
     renderApp("/study");
     await user.click(await screen.findByRole("button", { name: "Show answer" }));
     await user.click(screen.getByRole("button", { name: "Good" }));
     expect(await screen.findByText("house")).toBeInTheDocument();
+    expect(screen.getByText(/1 left/)).toBeInTheDocument();
+  });
+
+  it("asks for the new cards that known words made room for once none is left, and shows them", async () => {
+    withMore(4);
+    const user = userEvent.setup();
+    renderApp("/study");
+    for (const word of ["dog", "house"]) {
+      expect(await screen.findByText(word)).toBeInTheDocument();
+      await user.click(await screen.findByRole("button", { name: "Show answer" }));
+      await user.click(screen.getByRole("button", { name: "Good" }));
+    }
+    // Two known words made room for two new cards: one request, for two.
+    expect(await screen.findByText("cat")).toBeInTheDocument();
+    expect(newRequests()).toEqual(["GET /study/new?pair=en-nl", "GET /study/new?pair=en-nl&limit=2"]);
     expect(screen.getByText(/1 left/)).toBeInTheDocument();
   });
 });
 
 describe("a session's cards and the number left", () => {
   const START = "2026-01-15T10:00:00.000Z";
-  const batches = (list: { cards: unknown[]; total: number; now?: string }[]) => {
-    let calls = 0;
-    mock.handlers["GET /study?limit=100"] = () => {
-      const b = list[Math.min(calls++, list.length - 1)]!;
-      return json(200, {
-        now: b.now ?? START,
-        counts: { learning: 0, review: b.total, new: 0 },
-        cards: b.cards,
-        total: b.total,
-        firstSession: false,
-        moreNew: 0,
-      });
-    };
-  };
+  const due = (id: string) => ({ ...dog, id, state: "review", conceptId: id, front: [entry("en", id)] });
 
-  it("starts at the server's total, not at the size of the batch it loaded", async () => {
-    batches([{ cards: [dog, house], total: 7 }]);
+  it("starts at the number of cards the session holds, due and new", async () => {
+    studyWith([due("r1"), due("r2"), dog]);
     renderApp("/study");
-    expect(await screen.findByText(/7 left/)).toBeInTheDocument();
+    expect(await screen.findByText(/3 left/)).toBeInTheDocument();
   });
 
-  it("asks for the cards that were due when the session began, from the second request on", async () => {
+  it("asks for everything at the start, once: the due cards and the new ones", async () => {
     const user = userEvent.setup();
-    batches([{ cards: [dog], total: 2 }, { cards: [house], total: 1, now: "2026-01-15T10:05:00.000Z" }]);
+    studyWith([due("r1"), dog]);
     renderApp("/study");
+    // Few cards are due, so the new card is let in at the front.
+    expect(await screen.findByText("dog")).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Show answer" }));
     await user.click(screen.getByRole("button", { name: "Good" }));
-    expect(await screen.findByText("house")).toBeInTheDocument();
+    expect(await screen.findByText("r1")).toBeInTheDocument();
+    expect(mock.requests.filter((r) => r.startsWith("GET /study"))).toEqual([
+      "GET /study?pair=en-nl",
+      "GET /study/new?pair=en-nl",
+    ]);
+  });
 
-    const asked = mock.requests.filter((r) => r.startsWith("GET /study?"));
-    expect(asked[0]).not.toContain("asOf");
-    expect(asked[1]).toContain(`asOf=${encodeURIComponent(START)}`);
-    // The server's time on the second batch does not move it.
-    expect(asked.every((r) => !r.includes("10%3A05"))).toBe(true);
-    expect(screen.getByText(/1 left/)).toBeInTheDocument();
+  it("holds the new cards back while more than 100 due cards are left, then lets them in", async () => {
+    const user = userEvent.setup();
+    studyWith([...Array.from({ length: 102 }, (_, i) => due(`r${i}`)), dog]);
+    renderApp("/study");
+    expect(await screen.findByText(/103 left/)).toBeInTheDocument();
+    // The new card is not among the first cards, though nothing else is held against it.
+    expect(screen.queryByText("dog")).not.toBeInTheDocument();
+    const seen: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      await user.click(await screen.findByRole("button", { name: "Show answer" }));
+      await user.click(screen.getByRole("button", { name: "Good" }));
+    }
+    // 100 due cards are left now: the new card is mixed in from the front, 1 to 3 cards in.
+    for (let i = 0; i < 4 && !screen.queryByText("dog"); i++) {
+      await user.click(await screen.findByRole("button", { name: "Show answer" }));
+      seen.push("r");
+      await user.click(screen.getByRole("button", { name: "Good" }));
+    }
+    expect(await screen.findByText("dog")).toBeInTheDocument();
+    expect(seen.length).toBeLessThanOrEqual(3);
   });
 
   it("offers the cards that are ready now when a session ends, and starts another on request", async () => {
     const user = userEvent.setup();
-    // The top-up while the last card is on screen finds nothing; the new session finds house.
-    batches([{ cards: [dog], total: 1 }, { cards: [], total: 0 }, { cards: [house], total: 1, now: "2026-01-15T10:20:00.000Z" }]);
+    // The first session has dog; the one started afterwards has house.
+    let sessions = 0;
+    serveStudy([]);
+    mock.handlers["GET /study/new"] = () => json(200, { cards: ++sessions === 1 ? [dog] : [house], more: 0 });
     mock.handlers["GET /study/counts"] = () =>
       json(200, { now: START, counts: { learning: 2, review: 1, new: 0 }, newLimitReached: false, tomorrow: 0 });
     renderApp("/study");
@@ -408,16 +423,12 @@ describe("a session's cards and the number left", () => {
 
     await user.click(screen.getByRole("button", { name: "Keep studying" }));
     expect(await screen.findByText("house")).toBeInTheDocument();
-    // The new session is not tied to the old one's start: its first request has no time, and its own
-    // later ones carry the time of its first batch.
-    const asked = mock.requests.filter((r) => r.startsWith("GET /study?"));
-    expect(asked[2]).not.toContain("asOf");
-    expect(asked[3]).toContain(`asOf=${encodeURIComponent("2026-01-15T10:20:00.000Z")}`);
+    expect(mock.requests.filter((r) => r.startsWith("GET /study?"))).toHaveLength(2);
   });
 
   it("offers nothing when nothing is ready", async () => {
     const user = userEvent.setup();
-    batches([{ cards: [dog], total: 1 }]);
+    studyWith([dog]);
     mock.handlers["GET /study/counts"] = () =>
       json(200, { now: START, counts: { learning: 0, review: 0, new: 0 }, newLimitReached: false, tomorrow: 0 });
     renderApp("/study");
@@ -432,7 +443,7 @@ describe("a session's cards and the number left", () => {
 
   it("counts what is ready only once the last answer is saved, so the card just answered is not offered", async () => {
     const user = userEvent.setup();
-    batches([{ cards: [dog], total: 1 }]);
+    studyWith([dog]);
     // The server counts dog as ready until it has the answer.
     let saved = false;
     let release!: () => void;
@@ -467,7 +478,7 @@ describe("a session's cards and the number left", () => {
 
   it("holds the way on back until the count is known, so it does not jump when cards are ready", async () => {
     const user = userEvent.setup();
-    batches([{ cards: [dog], total: 1 }]);
+    studyWith([dog]);
     let answer!: () => void;
     mock.handlers["GET /study/counts"] = () =>
       new Promise((resolve) => {
@@ -607,7 +618,7 @@ describe("undoing the last answer", () => {
     expect(screen.getByText("house")).toBeInTheDocument(); // the session carries on
   });
 
-  it("stops offering it after a few seconds", async () => {
+  it("keeps offering it until the next answer, however long that takes", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
@@ -615,9 +626,9 @@ describe("undoing the last answer", () => {
       await answerFirst(user);
       expect(screen.getByRole("button", { name: /Undo/ })).toBeInTheDocument();
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(8100);
+        await vi.advanceTimersByTimeAsync(10 * 60 * 1000);
       });
-      expect(screen.queryByRole("button", { name: /Undo/ })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: /Undo/ })).toBeInTheDocument();
     } finally {
       vi.useRealTimers();
     }
@@ -700,9 +711,10 @@ describe("starting a session", () => {
   it("always studies the whole deck of the language pair: a direction in the address is ignored", async () => {
     renderApp("/study?from=nl&to=en");
     expect(await screen.findByText("dog")).toBeInTheDocument();
-    expect(mock.calls).toContain("GET /study?limit=100");
+    expect(mock.calls).toContain("GET /study");
     expect(mock.requests.some((r) => r.includes("fromLanguage") || r.includes("toLanguage"))).toBe(false);
-    expect(mock.requests).toContain("GET /study?limit=100&pair=en-nl");
+    expect(mock.requests).toContain("GET /study?pair=en-nl");
+    expect(mock.requests).toContain("GET /study/new?pair=en-nl");
   });
 });
 
@@ -942,7 +954,7 @@ describe("study session", () => {
     renderApp("/study");
     expect(await screen.findByText(/all caught up/)).toBeInTheDocument();
     const browse = screen.getByRole("link", { name: "Browse words" });
-    expect(browse).toHaveAttribute("href", "/add-words");
+    expect(browse).toHaveAttribute("href", "/deck/packs");
     expect(browse).toHaveClass("button");
     const back = screen.getByRole("link", { name: "Back to the dashboard" });
     expect(back).toHaveAttribute("href", "/");
@@ -951,7 +963,7 @@ describe("study session", () => {
   });
 
   it("recovers from a failed load", async () => {
-    mock.handlers["GET /study?limit=100"] = () => json(500, { error: "boom" });
+    mock.handlers["GET /study"] = () => json(500, { error: "boom" });
     const user = userEvent.setup();
     renderApp("/study");
     expect(await screen.findByText("Could not load your cards.")).toBeInTheDocument();
@@ -1197,12 +1209,15 @@ describe("the answer buttons", () => {
 });
 
 describe("the first study session", () => {
-  const firstSession = (cards: unknown[], first = true) => {
+  const firstSession = <T extends { state: string }>(cards: T[], first = true) => {
     let calls = 0;
-    mock.handlers["GET /study?limit=100"] = () => {
+    serveStudy(cards);
+    const due = mock.handlers["GET /study"]!;
+    mock.handlers["GET /study"] = async (body) => {
       calls++;
       // Only the first request can be the first session: after that, cards have been answered.
-      return json(200, { now: "x", counts: { learning: 0, review: 0, new: cards.length }, cards, firstSession: first && calls === 1 });
+      const res = await due(body);
+      return { ...res, body: { ...(res.body as object), firstSession: first && calls === 1 } };
     };
   };
 

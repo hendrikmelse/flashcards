@@ -288,8 +288,17 @@ describe("GET /concepts/search", () => {
     expect((await search({ q: "hond", hideInDeck: "1" })).json().concepts).toHaveLength(1);
   });
 
-  it("rejects a missing term and the same language on both sides", async () => {
-    expect((await search({ q: "" })).statusCode).toBe(400);
+  it("lists every usable word alphabetically by the language learned from when there is no term", async () => {
+    expect(lemmas((await search({})).json())).toEqual(["dog/hond", "house/huis", "water/water"]);
+    expect(lemmas((await search({ q: "  " })).json())).toEqual(["dog/hond", "house/huis", "water/water"]);
+    // The other way round it goes by the Dutch word (hond, huis, water: the same order here).
+    const ids = (body: { concepts: { conceptId: string }[] }) => body.concepts.map((c) => c.conceptId);
+    const dutch = await app.inject({ method: "GET", url: `/concepts/search?${q({ fromLanguage: "nl", toLanguage: "en" })}` });
+    expect(ids(dutch.json())).toEqual(ids((await search({})).json()));
+    expect((await search({ limit: "1" })).json().hasMore).toBe(true);
+  });
+
+  it("rejects the same language on both sides", async () => {
     const same = await app.inject({
       method: "GET",
       url: `/concepts/search?${q({ q: "dog", fromLanguage: "en", toLanguage: "en" })}`,

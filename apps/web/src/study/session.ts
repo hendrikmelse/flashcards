@@ -1,4 +1,4 @@
-import { interleaveNew, seededRandom, type Rating, type StudyCardView } from "@flashcards/shared";
+import { BACKLOG_LIMIT, interleaveNew, seededRandom, type Rating, type StudyCardView } from "@flashcards/shared";
 
 // The client-side model of one study session. The server schedules each answer (POST /reviews, sent
 // in the background; see outbox.ts); this decides what to show next, without waiting for it. A card answered
@@ -6,10 +6,12 @@ import { interleaveNew, seededRandom, type Rating, type StudyCardView } from "@f
 // that is still being learned leaves the session, and is offered again, by the server, once it is
 // due. The session ends when the queue is empty.
 //
-// A session's cards are fixed when it begins: every request after the first asks for cards due as of
-// the first one's time (`asOf`), so cards that fall due while it runs wait for the next session. Each
-// batch also says how many cards the server holds in all (`total`), which the number of cards left is
-// built on, so it does not depend on how many have been loaded and only goes down.
+// A session starts with every card that is due, all at once, and the new cards for today (the
+// server's daily limit decides how many). The new cards are not put in the queue straight away: they
+// are held back while more than BACKLOG_LIMIT due cards are left, so a big backlog gets cleared
+// first, and then mixed in from the front of the queue, one new card to every 1 to 3 others. A new
+// card answered Good or Easy on its first look does not use up the daily limit, so another new card
+// is fetched to take its place (if there is one).
 
 /** An "Again" card returns after at least this many other cards. */
 const AGAIN_MIN_GAP = 10;
@@ -54,7 +56,7 @@ export interface LastAnswer {
   wasHandled: boolean;
   /** The answer made room for another new card (see `unlocked`). */
   madeRoom: boolean;
-  before: Pick<SessionState, "stats" | "exhausted" | "lastAgainId">;
+  before: Pick<SessionState, "stats" | "lastAgainId">;
 }
 
 export interface SessionState {
@@ -64,8 +66,8 @@ export interface SessionState {
   /** Ids answered at least once this session; never re-added from server data. */
   handled: string[];
   stats: SessionStats;
-  /** The server had nothing new to offer the last time we asked. */
-  exhausted: boolean;
+  /** The session's cards have arrived. */
+  loaded: boolean;
   fetchError: boolean;
   /** The card just answered "Again", so we can tell when it is about to come straight back. */
   lastAgainId: string | null;
@@ -73,21 +75,16 @@ export interface SessionState {
   repeatNotice: boolean;
   /** The user ended the session early; what is left of the queue is not studied. */
   ended: boolean;
-  /** New cards beyond the daily limit that the last batch left out (see StudyResponse.moreNew). */
-  moreNew: number;
+  /** New cards that have arrived but are not in the queue yet: they wait for the backlog to clear. */
+  held: StudyCardView[];
+  /** New cards the server has beyond those that have arrived (see StudyNewResponse.more). */
+  newMore: number;
   /**
    * How many of those the answers so far have made room for: a new card answered Good or Easy on its
    * first look does not use the daily limit up, so another new card will take its place. They are
-   * fetched when the queue runs dry, and are counted among the cards left in the meantime.
+   * fetched when no new card is left to come, and are counted among the cards left in the meantime.
    */
   unlocked: number;
-  /** When the session began, as the server told us: later requests ask for cards due by then. */
-  asOf: string | null;
-  /**
-   * Cards the server still has for this session beyond the ones held here (not yet loaded), as of
-   * the last batch. They arrive in later batches.
-   */
-  ahead: number;
   /** The latest answer, while it can still be undone. */
   lastAnswer: LastAnswer | null;
 }
@@ -98,37 +95,27 @@ export const initialState: SessionState = {
   revealed: false,
   handled: [],
   stats: { reviewed: 0, again: 0, hard: 0, good: 0, easy: 0 },
-  exhausted: false,
+  loaded: false,
   fetchError: false,
   lastAgainId: null,
   repeatNotice: false,
   ended: false,
-  moreNew: 0,
+  held: [],
+  newMore: 0,
   unlocked: 0,
-  asOf: null,
-  ahead: 0,
   lastAnswer: null,
 };
 
 export type Action =
-  | {
-      type: "fetched";
-      cards: StudyCardView[];
-      moreNew?: number;
-      /** The server's time for this batch; the first one's becomes the session's `asOf`. */
-      now?: string;
-      /** Every card the server has for this session that has not been answered (see StudyResponse.total). */
-      total?: number;
-      /** How many cards had been answered when the request was sent; answers made while it was away are allowed for. */
-      answeredAtRequest?: number;
-      /** In [0, 1): the jitter for the gaps between the new cards that come with a later batch. */
-      random?: number;
-    }
+  /** The session's cards: everything that is due, and the new cards for today. */
+  | { type: "fetched"; cards: StudyCardView[]; newCards: StudyCardView[]; newMore: number; random?: number }
+  /** More new cards, which known words made room for. */
+  | { type: "newFetched"; cards: StudyCardView[]; more: number; random?: number }
   /** Begin a new session, with whatever has come due since the last one. */
   | { type: "restart" }
   /** The server took the latest answer back: show that card again, as it was. */
   | { type: "undone" }
-  /** The latest answer can no longer be undone (the time is up, or the server refused). */
+  /** The latest answer can no longer be undone (the server refused). */
   | { type: "undoExpired"; clientReviewId?: string }
   | { type: "fetchFailed" }
   | { type: "retryFetch" }
@@ -143,49 +130,33 @@ export type Action =
 
 export function reducer(state: SessionState, action: Action): SessionState {
   switch (action.type) {
-    case "fetched": {
-      // Dedupe when the response is applied (not when it was requested), so a
-      // slow response can't resurrect cards answered in the meantime.
-      const known = new Set<string>([
-        ...state.handled,
-        ...state.queue.map((c) => c.id),
-        ...(state.current ? [state.current.id] : []),
-      ]);
-      const fresh = action.cards.filter((c) => !known.has(c.id));
-      // The first batch comes ordered by the server. In a later one, the new cards go in from the front
-      // of what is left of the queue, 1 to 3 other cards apart (and not first), and the rest follow.
-      const later = state.asOf !== null;
-      const arrived = later
-        ? interleaveNew(
-            fresh.filter((c) => c.state === "new"),
-            [...state.queue, ...fresh.filter((c) => c.state !== "new")],
-            seededRandom(Math.floor((action.random ?? 0) * 2 ** 32)),
-            { othersFirst: true },
-          )
-        : [...state.queue, ...fresh];
-      const queue = arrived;
-      // The cards the server has that are not in hand. Cards answered in this session are not among
-      // the server's: their next due date is after the session began. The ones that are in hand and
-      // unanswered, and the ones answered while the request was on its way, are, so take them off.
-      const answered = new Set(state.handled);
-      const unansweredHeld = [...state.queue, ...fresh, ...(state.current ? [state.current] : [])].filter(
-        (c) => !answered.has(c.id),
-      ).length;
-      const answeredSince = Math.max(0, state.handled.length - (action.answeredAtRequest ?? state.handled.length));
-      const ahead = action.total === undefined ? 0 : Math.max(0, action.total - unansweredHeld - answeredSince);
-      const startedAt = state.asOf ?? (action.now && !Number.isNaN(Date.parse(action.now)) ? action.now : null);
-      return {
-        ...state,
-        fetchError: false,
-        queue,
-        asOf: startedAt,
-        ahead,
-        exhausted: fresh.length === 0 && queue.length === 0,
-        // What was made room for has arrived with the batch (or is not coming).
-        moreNew: action.moreNew ?? 0,
-        unlocked: 0,
-      };
-    }
+    case "fetched":
+      return release(
+        {
+          ...state,
+          fetchError: false,
+          loaded: true,
+          queue: [...state.queue, ...action.cards.filter((c) => !isKnown(state, c.id))],
+          held: action.newCards.filter((c) => !isKnown(state, c.id)),
+          newMore: action.newMore,
+          unlocked: 0,
+        },
+        action.random ?? 0,
+      );
+
+    case "newFetched":
+      // Dedupe when the response is applied (not when it was requested), so a slow response cannot
+      // resurrect cards answered in the meantime.
+      return release(
+        {
+          ...state,
+          fetchError: false,
+          held: [...state.held, ...action.cards.filter((c) => !isKnown(state, c.id))],
+          newMore: action.more,
+          unlocked: 0,
+        },
+        action.random ?? 0,
+      );
 
     case "fetchFailed":
       return { ...state, fetchError: true };
@@ -221,7 +192,7 @@ export function reducer(state: SessionState, action: Action): SessionState {
       return state.ended ? state : { ...state, ended: true, lastAnswer: null };
 
     case "saveStalled":
-      return state.queue.length === 0 && !state.current && !state.ended ? { ...state, ended: true, lastAnswer: null } : state;
+      return state.queue.length === 0 && state.held.length === 0 && !state.current && !state.ended ? { ...state, ended: true, lastAnswer: null } : state;
 
     case "undoExpired":
       // A late timer for an answer that has since been replaced must not take the newer one away.
@@ -237,7 +208,6 @@ export function reducer(state: SessionState, action: Action): SessionState {
       // and if another card is showing already, it goes back to the front of the queue.
       const rest = state.queue.filter((c) => c.id !== id);
       const queue = state.current && state.current.id !== id ? [state.current, ...rest] : rest;
-      const dry = queue.length === 0;
       return {
         ...state,
         current: last.card,
@@ -247,10 +217,9 @@ export function reducer(state: SessionState, action: Action): SessionState {
         handled: last.wasHandled ? state.handled : state.handled.filter((h) => h !== id),
         stats: last.before.stats,
         lastAgainId: last.before.lastAgainId,
-        // Room made for another new card is taken back, unless it has been delivered already (then the
-        // queue is not empty and `unlocked` was reset by that batch).
+        // Room made for another new card is taken back, unless that card has arrived already (then
+        // `unlocked` was reset when it did).
         unlocked: last.madeRoom ? Math.max(0, state.unlocked - 1) : state.unlocked,
-        exhausted: last.madeRoom && dry ? last.before.exhausted : state.exhausted,
         lastAnswer: null,
       };
     }
@@ -266,9 +235,9 @@ export function reducer(state: SessionState, action: Action): SessionState {
       const returning: StudyCardView = { ...card, state: card.state === "review" ? "relearning" : "learning" };
       // A new card that is already known does not use up the daily limit, so another one follows it.
       const makesRoom =
-        card.state === "new" && (rating === "good" || rating === "easy") && state.unlocked < state.moreNew;
+        card.state === "new" && (rating === "good" || rating === "easy") && state.unlocked < state.newMore;
 
-      return {
+      return release({
         ...state,
         lastAnswer: action.clientReviewId
           ? {
@@ -277,12 +246,9 @@ export function reducer(state: SessionState, action: Action): SessionState {
               rating,
               wasHandled: state.handled.includes(card.id),
               madeRoom: makesRoom,
-              before: { stats: state.stats, exhausted: state.exhausted, lastAgainId: state.lastAgainId },
+              before: { stats: state.stats, lastAgainId: state.lastAgainId },
             }
           : null,
-        // The queue ran dry while this card was on screen, so the top-up fetch came back empty and
-        // marked the session exhausted; the new card this answer makes room for needs another fetch.
-        exhausted: makesRoom ? false : state.exhausted,
         current: null,
         revealed: false,
         repeatNotice: false,
@@ -295,41 +261,74 @@ export function reducer(state: SessionState, action: Action): SessionState {
           reviewed: state.stats.reviewed + 1,
           [rating]: state.stats[rating] + 1,
         },
-      };
+      }, random);
     }
   }
 }
 
+/** Whether a card is already in the session: answered, in the queue, on screen, or waiting. */
+function isKnown(state: SessionState, id: string): boolean {
+  return (
+    state.handled.includes(id) ||
+    state.queue.some((c) => c.id === id) ||
+    state.held.some((c) => c.id === id) ||
+    state.current?.id === id
+  );
+}
+
+/** The cards left that are due: all but the new ones that have not been looked at yet. */
+function dueLeft(state: SessionState): number {
+  return (
+    state.queue.filter((c) => c.state !== "new").length + (state.current && state.current.state !== "new" ? 1 : 0)
+  );
+}
+
 /**
- * New cards that known words made room for are waiting, and no new card is left to come in the queue
- * (or on screen): time to fetch them, so they arrive in one request and are worked in from the front.
+ * Lets the held new cards into the queue once the backlog is cleared, that is, once no more than
+ * BACKLOG_LIMIT due cards are left. They go in from the front of the queue (see interleaveNew), and
+ * not first if the session is under way. `random` is in [0, 1).
+ */
+function release(state: SessionState, random: number): SessionState {
+  if (state.held.length === 0 || dueLeft(state) > BACKLOG_LIMIT) return state;
+  const underway = state.current !== null || state.handled.length > 0;
+  const queue = interleaveNew(state.held, state.queue, seededRandom(Math.floor(random * 2 ** 32)), {
+    othersFirst: underway,
+  });
+  return { ...state, queue, held: [] };
+}
+
+/**
+ * New cards that known words made room for are waiting to be fetched, and none is left to come (in
+ * the queue, on screen, or held): time to ask for them, so they arrive in one request.
  */
 export function wantsNewCards(state: SessionState): boolean {
   return (
+    state.loaded &&
+    !state.ended &&
     state.unlocked > 0 &&
-    !state.exhausted &&
+    state.held.length === 0 &&
     state.current?.state !== "new" &&
     !state.queue.some((c) => c.state === "new")
   );
 }
 
-export type Phase ="loading" | "card" | "done" | "error";
+export type Phase = "loading" | "card" | "done" | "error";
 
 export function phaseOf(state: SessionState): Phase {
   if (state.ended) return "done"; // ended early: show how it went, whatever is left
   if (state.current) return "card";
   if (state.fetchError) return "error";
-  if (state.exhausted && state.queue.length === 0) return "done";
+  if (!state.loaded) return "loading";
+  if (state.queue.length === 0 && state.held.length === 0 && state.unlocked === 0) return "done";
   return "loading";
 }
 
 /**
- * Cards still to be shown in this session, including the current one: those loaded, the ones the
- * server is holding for a later batch, and the new cards that known words have made room for, which
- * are fetched when the queue runs dry. Counting only what is loaded would start at the size of one
- * batch and jump when the next arrived, and without the new cards the number would count down on
- * words that do not use up the daily limit, only to jump back up later.
+ * Cards still to be shown in this session, including the current one: the queue, the new cards held
+ * back, and the new cards that known words have made room for, which are fetched when none is left
+ * to come. Without the last, the number would count down on words that do not use up the daily
+ * limit, only to jump back up later.
  */
 export function remaining(state: SessionState): number {
-  return state.queue.length + (state.current ? 1 : 0) + state.ahead + state.unlocked;
+  return state.queue.length + (state.current ? 1 : 0) + state.held.length + state.unlocked;
 }

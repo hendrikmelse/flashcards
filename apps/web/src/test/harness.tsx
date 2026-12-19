@@ -65,6 +65,8 @@ function defaultHandlers(): Record<string, Handler> {
         showForms: true,
         addWordsIntroSeen: true,
       }),
+    "GET /study": () => json(200, { now: "x", counts: { learning: 0, review: 0, new: 0 }, cards: [], firstSession: false }),
+    "GET /study/new": () => json(200, { cards: [], more: 0 }),
     "GET /packs": () => json(200, { packs: [] }),
     "GET /languages": () =>
       json(200, {
@@ -93,10 +95,8 @@ export function installMockApi() {
       const full = url.replace(/^\/api/, "");
       // Every request about the deck carries the language pair being learned. Handlers and
       // `mock.calls` leave it out, so they read the same whatever the pair; `mock.requests` keeps it.
-      // A study session's `asOf` is left out in the same way.
       const path = full
         .replace(/([?&])pair=[^&]*&?/, "$1")
-        .replace(/([?&])asOf=[^&]*&?/, "$1")
         .replace(/[?&]$/, "");
       const key = `${method} ${path}`;
       mock.calls.push(key);
@@ -110,6 +110,23 @@ export function installMockApi() {
       });
     }),
   );
+}
+
+/**
+ * Serves a study session the way the server does: the cards that are due in one request, and the new
+ * ones (`state: "new"`) in another, with `more` more new cards beyond them.
+ */
+export function serveStudy<T extends { state: string }>(
+  cards: T[],
+  { firstSession = false, more = 0, onDue }: { firstSession?: boolean; more?: number; onDue?: () => void } = {},
+) {
+  const due = cards.filter((c) => c.state !== "new");
+  const fresh = cards.filter((c) => c.state === "new");
+  mock.handlers["GET /study"] = () => {
+    onDue?.();
+    return json(200, { now: "x", counts: { learning: 0, review: due.length, new: fresh.length }, cards: due, firstSession });
+  };
+  mock.handlers["GET /study/new"] = () => json(200, { cards: fresh, more });
 }
 
 export function renderApp(route = "/") {

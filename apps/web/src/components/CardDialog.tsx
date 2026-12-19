@@ -193,7 +193,7 @@ export function CardDialog({
   );
 }
 
-// A word from the Add words page, which may not be in the deck: shown in the direction being learned, with the
+// A word from the deck's Words or Packs view, which may not be in the deck: shown in the direction being learned, with the
 // words the page already has until the example sentences arrive.
 export function ConceptDialog({
   conceptId,

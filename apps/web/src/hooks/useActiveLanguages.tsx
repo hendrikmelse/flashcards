@@ -3,7 +3,7 @@ import { ADD_WORDS_DIRECTION, pairKey } from "@flashcards/shared";
 import type { Direction } from "../api/packs";
 
 export type ActiveLanguages = {
-  /** What the user is learning, prompt language first. The Add words pages show it. */
+  /** What the user is learning, prompt language first. The deck's Words and Packs views show it. */
   direction: Direction;
   /** The same words the other way round. */
   otherWay: Direction;

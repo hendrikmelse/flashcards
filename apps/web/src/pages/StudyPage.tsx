@@ -6,6 +6,7 @@ import type {
   Rating,
   StudyCardView,
   StudyCountsResponse,
+  StudyNewResponse,
   StudyResponse,
 } from "@flashcards/shared";
 import { api, ApiError } from "../api/client";
@@ -29,13 +30,6 @@ import {
   wantsNewCards,
   type SessionStats,
 } from "../study/session";
-
-// The server orders the whole queue; a big batch lets "Again" cards slot back in
-// among enough other cards, and the new ones spread through it as intended.
-const BATCH_SIZE = 100;
-
-// How long the last answer can be taken back, once it has been given. The server allows longer.
-const UNDO_SHOWN_MS = 8000;
 
 const RATINGS: { rating: Rating; label: string }[] = [
   { rating: "again", label: "Again" },
@@ -78,46 +72,57 @@ function useStudySession() {
     return () => window.removeEventListener("beforeunload", warn);
   }, [unsent]);
 
-  // Also when the new cards that known words made room for are due to come in (see wantsNewCards).
-  const wantsNew = wantsNewCards(state);
-
-  // Top up whenever the queue runs dry (this is also the initial load).
+  // The session begins with every card that is due and today's new cards, in two requests at once.
   useEffect(() => {
-    if (state.ended || (state.queue.length > 0 && !wantsNew) || state.exhausted || state.fetchError || fetching.current) return;
+    if (state.loaded || state.ended || state.fetchError || fetching.current) return;
     fetching.current = true;
-    const answeredAtRequest = state.handled.length;
-    // After the first batch, ask for the cards that were due when the session began.
-    const asOf = state.asOf ? `&asOf=${encodeURIComponent(state.asOf)}` : "";
-    // The server counts the answers it has got, so wait until it has all of them. If they cannot be
-    // saved for now, the session ends here, with a note on the summary that answers are waiting. (A
-    // session that has not begun has no answers of its own to wait for: it asks anyway.)
-    const begun = state.asOf !== null;
+    // Answers of an earlier session that are still on their way are waited for, so the cards that
+    // were answered are not offered again. (A session just begun has none, and asks at once.)
     outbox
       .drained()
-      .then((saved) => (saved || !begun ? api<StudyResponse>(`/study?limit=${BATCH_SIZE}&pair=${pair}${asOf}`) : null))
+      .then(() =>
+        Promise.all([
+          api<StudyResponse>(`/study?pair=${pair}`),
+          api<StudyNewResponse>(`/study/new?pair=${pair}`),
+        ]),
+      )
       .then(
-        (r) => {
-          if (!r) return dispatch({ type: "saveStalled" });
+        ([due, fresh]) => {
           if (!introChecked.current) {
             introChecked.current = true;
-            if (r.firstSession && r.cards.length > 0) setIntro(true);
+            if (due.firstSession && due.cards.length + fresh.cards.length > 0) setIntro(true);
           }
-          dispatch({
-            type: "fetched",
-            cards: r.cards,
-            moreNew: r.moreNew,
-            now: r.now,
-            total: r.total,
-            answeredAtRequest,
-            random: Math.random(),
-          });
+          dispatch({ type: "fetched", cards: due.cards, newCards: fresh.cards, newMore: fresh.more, random: Math.random() });
         },
         () => dispatch({ type: "fetchFailed" }),
       )
       .finally(() => {
         fetching.current = false;
       });
-  }, [state.ended, state.queue.length, wantsNew, state.exhausted, state.fetchError, state.asOf, pair]);
+  }, [state.loaded, state.ended, state.fetchError, pair]);
+
+  // New cards that known words made room for are fetched once none is left to come (see wantsNewCards).
+  const wantsNew = wantsNewCards(state);
+  const unlocked = state.unlocked;
+  useEffect(() => {
+    if (!wantsNew || state.fetchError || fetching.current) return;
+    fetching.current = true;
+    // The server counts the answers it has got, so wait until it has all of them. If they cannot be
+    // saved for now, the session ends here, with a note on the summary that answers are waiting.
+    outbox
+      .drained()
+      .then((saved) => (saved ? api<StudyNewResponse>(`/study/new?pair=${pair}&limit=${unlocked}`) : null))
+      .then(
+        (r) => {
+          if (!r) return dispatch({ type: "saveStalled" });
+          dispatch({ type: "newFetched", cards: r.cards, more: r.more, random: Math.random() });
+        },
+        () => dispatch({ type: "fetchFailed" }),
+      )
+      .finally(() => {
+        fetching.current = false;
+      });
+  }, [wantsNew, unlocked, state.fetchError, pair]);
 
   // Show the next card as soon as there is one.
   useEffect(() => {
@@ -145,14 +150,6 @@ function useStudySession() {
     onSuccess: () => dispatch({ type: "undone" }),
     onError: (_error, clientReviewId) => dispatch({ type: "undoExpired", clientReviewId }),
   });
-
-  // The offer to undo goes away after a few seconds.
-  const answerId = state.lastAnswer?.clientReviewId;
-  useEffect(() => {
-    if (!answerId || undoAnswer.isPending) return;
-    const timer = setTimeout(() => dispatch({ type: "undoExpired", clientReviewId: answerId }), UNDO_SHOWN_MS);
-    return () => clearTimeout(timer);
-  }, [answerId, undoAnswer.isPending]);
 
   function rate(rating: Rating) {
     if (!state.current || !state.revealed) return;
@@ -294,7 +291,7 @@ export function StudyPage() {
   );
 }
 
-// Offered for a few seconds after an answer: "Answered Good · Undo". Z or Backspace do the same, unless
+// Offered after an answer until the next one is given: "Answered Good · Undo". Z or Backspace do the same, unless
 // the keyboard shortcuts are turned off in the settings.
 function UndoBar({ rating, onUndo, disabled }: { rating: Rating; onUndo: () => void; disabled: boolean }) {
   const [shortcuts] = useRatingShortcuts();
@@ -479,7 +476,7 @@ function Summary({
         <h2>You&rsquo;re all caught up</h2>
         <p className="muted">Nothing is due right now. Add more words to keep learning.</p>
         <div className="hero-actions">
-          <Link to="/add-words" className="button primary">
+          <Link to="/deck/packs" className="button primary">
             Browse words
           </Link>
           <Link to="/" className="button secondary">

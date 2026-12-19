@@ -2,7 +2,7 @@ import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { a11yViolations } from "./test/axe";
-import { installMockApi, json, mock, renderApp, USER, sentence } from "./test/harness";
+import { installMockApi, json, mock, renderApp, serveStudy, USER, sentence } from "./test/harness";
 
 const EN_NL = "fromLanguage=en&toLanguage=nl";
 
@@ -50,8 +50,7 @@ const packs = [
 beforeEach(() => {
   installMockApi();
   mock.loggedIn = true;
-  mock.handlers["GET /study?limit=100"] = () =>
-    json(200, { now: "x", counts: { learning: 0, review: 0, new: 2 }, cards: [dog, fish] });
+  serveStudy([dog, fish]);
   mock.handlers["GET /deck"] = () =>
     json(200, {
       summary: { total: 2, new: 2, learning: 0, relearning: 0, review: 0, dueNow: 2 },
@@ -99,8 +98,8 @@ describe("automated accessibility checks (axe)", () => {
   it.each([
     ["the dashboard", "/", "Dashboard"],
     ["my deck", "/deck", "My deck"],
-    ["the add words page", "/add-words", "Add words"],
-    ["a pack's page", "/add-words/p1", "Sample pack"],
+    ["the packs in my deck", "/deck/packs", "My deck"],
+    ["a pack's page", "/deck/packs/p1", "Sample pack"],
     ["how scheduling works", "/how-it-works", "How scheduling works"],
     ["your reports", "/reports", "Your reports"],
   ])("finds nothing on %s", async (_name, route, heading) => {
@@ -164,7 +163,7 @@ describe("page titles", () => {
     ["/", "Dashboard"],
     ["/study", "Study"],
     ["/deck", "My deck"],
-    ["/add-words", "Add words"],
+    ["/deck/packs", "My deck"],
     ["/settings", "Settings"],
     ["/how-it-works", "How scheduling works"],
     ["/nowhere", "Page not found"],
@@ -175,7 +174,7 @@ describe("page titles", () => {
   });
 
   it("uses the pack's own name on its page", async () => {
-    renderApp("/add-words/p1");
+    renderApp("/deck/packs/p1");
     await screen.findByRole("heading", { name: "Sample pack" });
     expect(document.title).toBe("Sample pack · Flashcards");
   });
@@ -256,12 +255,7 @@ describe("words marked with their language", () => {
   });
 
   it("does not mark the app's own notes about a word as being in its language", async () => {
-    mock.handlers["GET /study?limit=100"] = () =>
-      json(200, {
-        now: "x",
-        counts: { learning: 0, review: 0, new: 1 },
-        cards: [{ ...dog, front: dog.back, back: [entry("en", "fish", { uncountable: true })] }],
-      });
+    serveStudy([{ ...dog, front: dog.back, back: [entry("en", "fish", { uncountable: true })] }]);
     const user = userEvent.setup();
     renderApp("/study");
     await user.click(await screen.findByRole("button", { name: "Show answer" }));

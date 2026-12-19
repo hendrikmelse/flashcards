@@ -1,6 +1,6 @@
 import { and, asc, count, eq, exists, getTableColumns, gte, inArray, isNull, lte, not, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { interleaveNew, type EntryView } from "@flashcards/shared";
+import type { EntryView } from "@flashcards/shared";
 import { loadEntries, loadSentences, sentencesOf } from "../content/queries.js";
 import { reviewLogs, userCards, users } from "../db/schema.js";
 import type { Db } from "../db/types.js";
@@ -26,27 +26,27 @@ interface StudyCard {
   sentences: { front: string[][]; back: string[][] };
 }
 
-export type StudyCounts = { learning: number; review: number; new: number };
+export type StudyCounts ={ learning: number; review: number; new: number };
 
-export interface StudyBatch {
+export interface DueCards {
   now: Date;
   counts: StudyCounts;
+  /** Every card that is due, most likely forgotten first. */
   cards: StudyCard[];
   /** The user has never answered a card, in any language pair. */
   firstSession: boolean;
-  /** New cards beyond the daily limit's share, which first looks rated Good or Easy make room for. */
-  moreNew: number;
-  /** Every card on offer, including those beyond `limit` (the sum of `counts`). */
-  total: number;
 }
 
-// What to study: a scope (a language pair, or one direction of it; with neither, every deck) and
-// how many cards at most.
+export interface NewCards {
+  /** New cards, in the order they should come. */
+  cards: StudyCard[];
+  /** New cards in the deck beyond these. */
+  more: number;
+}
+
+// What to study: a scope (a language pair, or one direction of it; with neither, every deck).
 type Options = {
   pair?: string | undefined;
-  limit: number;
-  /** Cards due after this are left out, so a session's cards do not grow while it runs (never later than now). */
-  asOf?: Date | undefined;
 };
 
 // The conditions that define what is studyable now, and how many of each kind.
@@ -56,9 +56,8 @@ type Options = {
 // covers every deck as one.)
 //
 // Nothing is held back between sessions, and nothing is offered early: a card is studyable once it
-// is due, and not before. `dueBy` is the moment "due" is judged at: now, or for a session that is
-// already under way, when it began.
-async function prepare(db: Db, userId: string, opts: Pick<Options, "pair">, now: Date, dueBy = now) {
+// is due, and not before.
+async function prepare(db: Db, userId: string, opts: Options, now: Date) {
   const [user] = await db.select().from(users).where(eq(users.id, userId));
   if (!user) throw new Error("User not found");
 
@@ -71,9 +70,9 @@ async function prepare(db: Db, userId: string, opts: Pick<Options, "pair">, now:
   const learningDue = and(
     mine,
     inArray(userCards.state, ["learning", "relearning"]),
-    lte(userCards.dueAt, dueBy),
+    lte(userCards.dueAt, now),
   );
-  const reviewDue = and(mine, eq(userCards.state, "review"), lte(userCards.dueAt, dueBy));
+  const reviewDue = and(mine, eq(userCards.state, "review"), lte(userCards.dueAt, now));
   const dayStart = studyDayStart(now, user.timezone);
   const isNew = and(mine, eq(userCards.state, "new"));
 
@@ -150,29 +149,47 @@ export async function getStudyCounts(
   return { now, counts, newLimitReached, tomorrow: dueByTomorrow + newTomorrow };
 }
 
+/** What the first look at a card needs: its words on both sides, and the example sentences. */
+async function toStudyCards(db: Db, rows: (typeof userCards.$inferSelect)[]): Promise<StudyCard[]> {
+  const conceptIds = [...new Set(rows.map((r) => r.conceptId))];
+  const languages = [...new Set(rows.flatMap((r) => [r.fromLanguage, r.toLanguage]))];
+  const entryMap = await loadEntries(db, conceptIds, languages);
+  const sentenceMap = await loadSentences(db, conceptIds, languages);
+
+  return rows.map((r): StudyCard => {
+    const es = entryMap.get(r.conceptId) ?? [];
+    const front = es.filter((e) => e.language === r.fromLanguage);
+    const back = es.filter((e) => e.language === r.toLanguage);
+    return {
+      id: r.id,
+      conceptId: r.conceptId,
+      fromLanguage: r.fromLanguage,
+      toLanguage: r.toLanguage,
+      state: r.state,
+      dueAt: r.dueAt,
+      front,
+      back,
+      sentences: {
+        front: sentencesOf(sentenceMap, r.conceptId, front),
+        back: sentencesOf(sentenceMap, r.conceptId, back),
+      },
+    };
+  });
+}
+
 /**
- * The next cards to study, in order. New cards are mixed in from the front
- * (see interleaveNew); everything else that is due, learning cards and reviews
- * alike, goes by how likely the user is to have forgotten it, most likely
- * first, so what is left at the end of a session is what they probably know.
+ * Every card that is due, learning cards and reviews alike, by how likely the user is to have
+ * forgotten it, most likely first, so what is left at the end of a session is what they probably
+ * know. The new cards come separately (see getNewCards), and the session decides where they go.
  */
-export async function getStudyBatch(
+export async function getDueCards(
   db: Db,
   userId: string,
   opts: Options,
   now: Date,
   scheduler: Scheduler,
-): Promise<StudyBatch> {
-  // A card answered in this session is due again after the session began, so asking as of its start
-  // leaves out exactly the cards already answered, and what is left is what remains to be studied.
-  const dueBy = opts.asOf && opts.asOf < now ? opts.asOf : now;
-  const { learningDue, reviewDue, isNew, dayStart, counts, newInDeck } = await prepare(
-    db,
-    userId,
-    opts,
-    now,
-    dueBy,
-  );
+): Promise<DueCards> {
+  const { learningDue, reviewDue, counts } = await prepare(db, userId, opts, now);
 
   const due = await db.select().from(userCards).where(or(learningDue, reviewDue));
   const ranked = due
@@ -185,12 +202,34 @@ export async function getStudyBatch(
     )
     .map((x) => x.card);
 
-  // A new card is held back, after all the other new cards, when its word's other direction is in this
-  // session or was studied today: it was due when the session began (it is in the queue), or it was
-  // answered today, or since the session began, in any way (an answer that was undone does not count).
-  // Seeing a word both ways on one day is not much of a test of either, the second look being the
-  // first one again. It is still offered when there is nothing else new to show.
-  const since = dueBy < dayStart ? dueBy : dayStart;
+  const [answered] = await db
+    .select({ one: sql`1` })
+    .from(reviewLogs)
+    .where(and(eq(reviewLogs.userId, userId), isNull(reviewLogs.undoneAt)))
+    .limit(1);
+
+  return { now, counts, cards: await toStudyCards(db, ranked), firstSession: !answered };
+}
+
+/**
+ * New cards, in the order they should come: up to `limit` of them (by default, what today's daily
+ * limit allows). The order is the order
+ * they were added in, except that a card whose reverse (same word, other direction) is known comes
+ * first, and one whose reverse is due or was studied today comes after all the others.
+ */
+export async function getNewCards(
+  db: Db,
+  userId: string,
+  opts: Options & { limit?: number | undefined },
+  now: Date,
+): Promise<NewCards> {
+  const { isNew, dayStart, counts } = await prepare(db, userId, opts, now);
+  const wanted = opts.limit ?? counts.new;
+
+  // A new card is held back, after all the other new cards, when its word's other direction is due or
+  // was studied today, in any way (an answer that was undone does not count). Seeing a word both ways
+  // on one day is not much of a test of either, the second look being the first one again. It is still
+  // offered when there is nothing else new to show.
   const reverseHeld = exists(
     db
       .select({ one: sql`1` })
@@ -202,7 +241,7 @@ export async function getStudyBatch(
           eq(otherWay.fromLanguage, userCards.toLanguage),
           eq(otherWay.toLanguage, userCards.fromLanguage),
           or(
-            and(not(eq(otherWay.state, "new")), lte(otherWay.dueAt, dueBy)),
+            and(not(eq(otherWay.state, "new")), lte(otherWay.dueAt, now)),
             exists(
               db
                 .select({ one: sql`1` })
@@ -211,7 +250,7 @@ export async function getStudyBatch(
                   and(
                     eq(reviewLogs.userCardId, otherWay.id),
                     isNull(reviewLogs.undoneAt),
-                    gte(reviewLogs.reviewedAt, since),
+                    gte(reviewLogs.reviewedAt, dayStart),
                   ),
                 ),
             ),
@@ -239,61 +278,22 @@ export async function getStudyBatch(
   // More than are needed are loaded, so that when a word has both of its directions among the first
   // few, there are other words to choose instead (see pickNew).
   const candidates =
-    counts.new > 0
+    wanted > 0
       ? await db
           .select({ ...getTableColumns(userCards), held: sql<boolean>`${reverseHeld}` })
           .from(userCards)
           .where(isNew)
           .orderBy(
-            // Last: cards whose reverse is in the session or was studied today. First: cards whose reverse is known.
+            // Last: cards whose reverse is due or was studied today. First: cards whose reverse is known.
             sql`(case when ${reverseHeld} then 2 when ${reverseKnown} then 0 else 1 end)`,
             asc(userCards.addedAt),
             asc(userCards.sortKey),
             asc(userCards.id),
           )
-          .limit(counts.new * 2)
+          .limit(wanted * 2)
       : [];
-  const newCards = pickNew(candidates, counts.new);
+  const picked = pickNew(candidates, wanted);
 
-  const rows = interleaveNew(newCards, ranked, Math.random).slice(0, opts.limit);
-
-  const conceptIds = [...new Set(rows.map((r) => r.conceptId))];
-  const languages = [...new Set(rows.flatMap((r) => [r.fromLanguage, r.toLanguage]))];
-  const entryMap = await loadEntries(db, conceptIds, languages);
-  const sentenceMap = await loadSentences(db, conceptIds, languages);
-
-  const cards = rows.map((r): StudyCard => {
-    const es = entryMap.get(r.conceptId) ?? [];
-    const front = es.filter((e) => e.language === r.fromLanguage);
-    const back = es.filter((e) => e.language === r.toLanguage);
-    return {
-      id: r.id,
-      conceptId: r.conceptId,
-      fromLanguage: r.fromLanguage,
-      toLanguage: r.toLanguage,
-      state: r.state,
-      dueAt: r.dueAt,
-      front,
-      back,
-      sentences: {
-        front: sentencesOf(sentenceMap, r.conceptId, front),
-        back: sentencesOf(sentenceMap, r.conceptId, back),
-      },
-    };
-  });
-
-  const [answered] = await db
-    .select({ one: sql`1` })
-    .from(reviewLogs)
-    .where(and(eq(reviewLogs.userId, userId), isNull(reviewLogs.undoneAt)))
-    .limit(1);
-
-  return {
-    now,
-    counts,
-    cards,
-    firstSession: !answered,
-    moreNew: Math.max(0, newInDeck - counts.new),
-    total: counts.learning + counts.review + counts.new,
-  };
+  const [{ n: left } = { n: 0 }] = await db.select({ n: count() }).from(userCards).where(isNew);
+  return { cards: await toStudyCards(db, picked), more: Math.max(0, left - picked.length) };
 }

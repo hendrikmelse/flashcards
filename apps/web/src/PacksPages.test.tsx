@@ -76,12 +76,13 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals());
 
 describe("pack list", () => {
-  it("is reachable from the nav and shows progress for English to Dutch", async () => {
+  it("is reachable from My deck, as its Packs view, and shows progress for English to Dutch", async () => {
     const user = userEvent.setup();
     renderApp("/");
-    await user.click(await screen.findByRole("link", { name: "Add words" }));
+    await user.click(await screen.findByRole("link", { name: "My deck" }));
+    await user.click(await screen.findByRole("link", { name: "Packs" }));
 
-    expect(await screen.findByRole("heading", { name: "Add words" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "My deck" })).toBeInTheDocument();
     expect(screen.queryByText("Add word packs or individual words to your deck")).not.toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Sample pack" })).toBeInTheDocument();
     expect(screen.getByText(/1 of 3 words in your deck/)).toBeInTheDocument();
@@ -89,7 +90,7 @@ describe("pack list", () => {
   });
 
   it("has no direction to choose: it is always English to Dutch", async () => {
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     await screen.findByRole("link", { name: "Sample pack" });
     expect(screen.queryByRole("group", { name: "Study direction" })).not.toBeInTheDocument();
     expect(screen.queryByRole("combobox")).not.toBeInTheDocument();
@@ -98,16 +99,16 @@ describe("pack list", () => {
   });
 
   it("ignores a direction left in the address by an old link", async () => {
-    renderApp("/add-words?from=nl&to=en");
+    renderApp("/deck/packs?from=nl&to=en");
     expect(await screen.findByText(/1 of 3 words in your deck/)).toBeInTheDocument();
     expect(mock.calls).not.toContain(`GET /packs?${NL_EN}`);
   });
 
   it("filters packs by name or description as you type", async () => {
     const user = userEvent.setup();
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     await screen.findByRole("link", { name: "Sample pack" });
-    const box = screen.getByRole("searchbox", { name: "Search packs" });
+    const box = screen.getByRole("searchbox", { name: "Search" });
 
     await user.type(box, "demo");
     expect(screen.getByRole("link", { name: "Sample pack" })).toBeInTheDocument();
@@ -129,9 +130,9 @@ describe("pack list", () => {
     });
     const searchFor = async (term: string) => {
       const user = userEvent.setup();
-      renderApp("/add-words");
+      renderApp("/deck/packs");
       await screen.findByRole("link", { name: "Sample pack" });
-      await user.type(screen.getByRole("searchbox", { name: "Search packs" }), term);
+      await user.type(screen.getByRole("searchbox", { name: "Search" }), term);
       return user;
     };
 
@@ -139,8 +140,8 @@ describe("pack list", () => {
       const user = await searchFor("demo");
       expect(screen.queryByRole("button", { name: "Request this pack" })).not.toBeInTheDocument();
 
-      await user.clear(screen.getByRole("searchbox", { name: "Search packs" }));
-      await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "cooking verbs");
+      await user.clear(screen.getByRole("searchbox", { name: "Search" }));
+      await user.type(screen.getByRole("searchbox", { name: "Search" }), "cooking verbs");
       expect(screen.getByText("No packs match “cooking verbs”")).toBeInTheDocument();
       expect(screen.getByText(/ask for the pack you were hoping to find/)).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Request this pack" })).toBeInTheDocument();
@@ -184,7 +185,7 @@ describe("pack list", () => {
     it("starts afresh for a new search", async () => {
       const user = await searchFor("cooking");
       await user.click(screen.getByRole("button", { name: "Request this pack" }));
-      await user.type(screen.getByRole("searchbox", { name: "Search packs" }), " verbs");
+      await user.type(screen.getByRole("searchbox", { name: "Search" }), " verbs");
       expect(screen.queryByRole("form", { name: "Request a pack" })).not.toBeInTheDocument();
       await user.click(screen.getByRole("button", { name: "Request this pack" }));
       expect(screen.getByLabelText("What pack would you like?")).toHaveValue("cooking verbs");
@@ -205,10 +206,10 @@ describe("pack list", () => {
           pack("d", "Fish and sea", "Sea life"),
         ],
       });
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     await screen.findByRole("link", { name: "Cooking" });
 
-    await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "fish");
+    await user.type(screen.getByRole("searchbox", { name: "Search" }), "fish");
 
     const names = screen.getAllByRole("heading", { level: 2 }).map((h) => h.textContent);
     expect(names).toEqual(["Fish and sea", "Animals"]);
@@ -216,7 +217,7 @@ describe("pack list", () => {
 
   it("shows an error when packs cannot be loaded", async () => {
     mock.handlers[`GET /packs?${EN_NL}`] = () => json(500, { error: "boom" });
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     expect(await screen.findByText(/Could not load packs/)).toBeInTheDocument();
   });
 });
@@ -227,27 +228,34 @@ describe("navigation on a single pack's page", () => {
     return dashboard.closest(".page-head") as HTMLElement;
   };
 
-  it("has the buttons to the dashboard and the deck at the top right", async () => {
-    renderApp("/add-words/p1");
+  it("has the button to the dashboard at the top right, and the deck's views above the pack", async () => {
+    renderApp("/deck/packs/p1");
     const head = await headOf();
     expect(head).toBeTruthy();
     const dashboard = within(head).getByRole("link", { name: "Go to dashboard" });
-    const deck = within(head).getByRole("link", { name: "View deck" });
     expect(dashboard).toHaveAttribute("href", "/");
     expect(dashboard).toHaveClass("button");
-    expect(deck).toHaveAttribute("href", "/deck");
-    expect(dashboard.parentElement).toBe(deck.parentElement);
     expect(dashboard.parentElement).toHaveClass("page-head-actions");
     expect(head.lastElementChild).toContainElement(dashboard);
+    // Packs is the view the pack belongs to.
+    const views = screen.getByRole("navigation", { name: "Deck views" });
+    expect(within(views).getByRole("link", { name: "Packs" })).toHaveAttribute("aria-current", "page");
+    expect(within(views).getByRole("link", { name: "Words" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("has no search box, since nothing on the page is searched", async () => {
+    renderApp("/deck/packs/p1");
+    await screen.findByRole("heading", { name: "Sample pack" });
+    expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
   });
 
   it("has Back to all packs as a button at the very top left, above the card of the pack", async () => {
-    renderApp("/add-words/p1");
-    const title = await screen.findByRole("heading", { name: "Sample pack", level: 1 });
+    renderApp("/deck/packs/p1");
+    const title = await screen.findByRole("heading", { name: "Sample pack", level: 2 });
     const back = await screen.findByRole("link", { name: "Back to all packs" });
-    expect(back).toHaveAttribute("href", "/add-words");
+    expect(back).toHaveAttribute("href", "/deck/packs");
     expect(back).toHaveClass("button", "secondary");
-    // First thing in the page header, level with the buttons at the right, and before the pack's name.
+    // First thing in the pack's header, and before the pack's name.
     const head = back.closest(".page-head") as HTMLElement;
     expect(head.firstElementChild).toContainElement(back);
     expect(head.firstElementChild!.firstElementChild).toBe(back);
@@ -256,14 +264,13 @@ describe("navigation on a single pack's page", () => {
     expect(screen.queryByRole("link", { name: "All packs" })).not.toBeInTheDocument();
   });
 
-  it("has the name in the header, beside the page buttons, and the description and Add all inside the card with the words", async () => {
-    renderApp("/add-words/p1");
-    const title = await screen.findByRole("heading", { name: "Sample pack", level: 1 });
-    // The name is under the way back, in the left of the header, level with the buttons at the right...
-    const head = title.closest(".page-head") as HTMLElement;
+  it("has the name in the header, and the description and Add all inside the card with the words", async () => {
+    renderApp("/deck/packs/p1");
+    const title = await screen.findByRole("heading", { name: "Sample pack", level: 2 });
+    // The name is under the way back, in the header of the pack...
+    const head = title.closest(".pack-head") as HTMLElement;
     expect(head).toBeTruthy();
     expect(head.firstElementChild).toContainElement(title);
-    expect(head.lastElementChild).toContainElement(screen.getByRole("link", { name: "Go to dashboard" }));
     // ...and so outside the card, which comes straight after the header.
     const card = head.nextElementSibling as HTMLElement;
     expect(card).toHaveClass("pack-page-card");
@@ -289,13 +296,13 @@ describe("navigation on a single pack's page", () => {
 
   it("takes you back to the list of packs", async () => {
     const user = userEvent.setup();
-    renderApp("/add-words/p1");
+    renderApp("/deck/packs/p1");
     await user.click(await screen.findByRole("link", { name: "Back to all packs" }));
-    expect(await screen.findByRole("heading", { name: "Add words", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "Sample pack" })).toBeInTheDocument();
   });
 
   it("has Start studying above them, like the other pages", async () => {
-    renderApp("/add-words/p1");
+    renderApp("/deck/packs/p1");
     const head = await headOf();
     const start = await within(head).findByRole("link", { name: /^Start studying/ });
     expect(start).toHaveAttribute("href", "/study");
@@ -305,82 +312,60 @@ describe("navigation on a single pack's page", () => {
 
   it("goes where the buttons say", async () => {
     const user = userEvent.setup();
-    renderApp("/add-words/p1");
+    renderApp("/deck/packs/p1");
     await user.click(await screen.findByRole("link", { name: "Go to dashboard" }));
     expect(await screen.findByRole("heading", { name: "Dashboard", level: 1 })).toBeInTheDocument();
   });
 
   it("is still there when the pack is not found, with the way back to the list", async () => {
     mock.handlers[`GET /packs/nope?${EN_NL}&limit=1000`] = () => json(404, { error: "Pack not found" });
-    renderApp("/add-words/nope");
+    renderApp("/deck/packs/nope");
     expect(await screen.findByText("That pack was not found.")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to dashboard" })).toHaveAttribute("href", "/");
-    expect(screen.getByRole("link", { name: "View deck" })).toHaveAttribute("href", "/deck");
-    expect(screen.getByRole("link", { name: "Back to all packs" })).toHaveAttribute("href", "/add-words");
+    expect(screen.getByRole("link", { name: "Back to all packs" })).toHaveAttribute("href", "/deck/packs");
   });
 });
 
 describe("the way back to the dashboard", () => {
-  it("has Go to dashboard and View deck buttons at the top right, level with the heading", async () => {
-    renderApp("/add-words");
+  it("has a Go to dashboard button at the top right, level with the heading", async () => {
+    renderApp("/deck/packs");
     const button = await screen.findByRole("link", { name: "Go to dashboard" });
-    const deck = screen.getByRole("link", { name: "View deck" });
     expect(button).toHaveAttribute("href", "/");
-    expect(deck).toHaveAttribute("href", "/deck");
-    // Side by side in the page header, after the heading block, which the header lays out to the right.
-    expect(button.parentElement).toBe(deck.parentElement);
-    expect(button.nextElementSibling).toBe(deck);
+    // In the page header, after the heading block, which the header lays out to the right.
     const actions = button.parentElement!;
     expect(actions).toHaveClass("page-head-actions");
     const head = actions.closest(".page-head")!;
     expect(head).toBeTruthy();
-    expect(head.firstElementChild).toContainElement(screen.getByRole("heading", { name: "Add words" }));
+    expect(head.firstElementChild).toContainElement(screen.getByRole("heading", { name: "My deck" }));
     expect(head.lastElementChild).toContainElement(actions);
-  });
-
-  it("takes you to the deck", async () => {
-    mock.handlers["GET /deck"] = () =>
-      json(200, {
-        summary: { total: 0, new: 0, learning: 0, relearning: 0, review: 0, dueNow: 0 },
-        hasMore: false,
-        cards: [],
-      });
-    const user = userEvent.setup();
-    renderApp("/add-words");
-    await user.click(await screen.findByRole("link", { name: "View deck" }));
-    expect(await screen.findByRole("heading", { name: "My deck" })).toBeInTheDocument();
   });
 
   it("goes to the dashboard", async () => {
     const user = userEvent.setup();
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     await user.click(await screen.findByRole("link", { name: "Go to dashboard" }));
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
   });
 });
 
 describe("addresses", () => {
-  it("lives at /add-words, with each pack under it", async () => {
-    renderApp("/add-words");
+  it("lives at /deck/packs, with each pack under it", async () => {
+    renderApp("/deck/packs");
     const link = await screen.findByRole("link", { name: "Sample pack" });
-    expect(link).toHaveAttribute("href", "/add-words/p1");
+    expect(link).toHaveAttribute("href", "/deck/packs/p1");
   });
 
   it("links back from a pack to the list", async () => {
-    renderApp("/add-words/p1");
-    expect(await screen.findByRole("link", { name: "Back to all packs" })).toHaveAttribute("href", "/add-words");
+    renderApp("/deck/packs/p1");
+    expect(await screen.findByRole("link", { name: "Back to all packs" })).toHaveAttribute("href", "/deck/packs");
   });
 
-  it("sends the old /packs address to /add-words", async () => {
-    renderApp("/packs?from=nl&to=en");
-    expect(await screen.findByRole("heading", { name: "Add words" })).toBeInTheDocument();
-    expect(await screen.findByText(/1 of 3 words in your deck/)).toBeInTheDocument();
-  });
-
-  it("sends an old pack address to the pack under /add-words", async () => {
-    renderApp("/packs/p1?from=en&to=nl");
-    expect(await screen.findByRole("heading", { name: "Sample pack" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Back to all packs" })).toHaveAttribute("href", "/add-words");
+  it("does not answer to the addresses the packs had before they moved into the deck", async () => {
+    for (const path of ["/add-words", "/add-words/p1", "/packs", "/packs/p1"]) {
+      const view = renderApp(path);
+      expect(await screen.findByRole("heading", { name: "Page not found" })).toBeInTheDocument();
+      view.unmount();
+    }
   });
 });
 
@@ -412,44 +397,44 @@ describe("pack categories", () => {
   });
 
   it("offers each category with its pack count, and All", async () => {
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     const group = await screen.findByRole("group", { name: "Category" });
     const labels = within(group).getAllByRole("button").map((b) => b.textContent);
     expect(labels).toEqual(["All7", "Most common words3", "Topics2", "Verbs1", "Grammar words1"]);
-    expect(within(group).getByRole("button", { name: /^All/ })).toHaveAttribute("aria-pressed", "true");
+    expect(within(group).getByRole("button", { name: /^All\d/ })).toHaveAttribute("aria-pressed", "true");
   });
 
   it("counts only the packs the search finds, keeping every category on offer", async () => {
     const user = userEvent.setup();
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     const group = await screen.findByRole("group", { name: "Category" });
     const labels = () => within(group).getAllByRole("button").map((b) => b.textContent);
 
     // "Dutch" is in the name of the three frequency packs only.
-    await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "dutch");
+    await user.type(screen.getByRole("searchbox", { name: "Search" }), "dutch");
     expect(labels()).toEqual(["All3", "Most common words3", "Topics0", "Verbs0", "Grammar words0"]);
 
     // "rain" is in one description.
-    await user.clear(screen.getByRole("searchbox", { name: "Search packs" }));
-    await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "rain");
+    await user.clear(screen.getByRole("searchbox", { name: "Search" }));
+    await user.type(screen.getByRole("searchbox", { name: "Search" }), "rain");
     expect(labels()).toEqual(["All1", "Most common words0", "Topics1", "Verbs0", "Grammar words0"]);
 
     // Nothing found: every count is 0, and the buttons are all still there.
-    await user.clear(screen.getByRole("searchbox", { name: "Search packs" }));
-    await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "zebra");
+    await user.clear(screen.getByRole("searchbox", { name: "Search" }));
+    await user.type(screen.getByRole("searchbox", { name: "Search" }), "zebra");
     expect(labels()).toEqual(["All0", "Most common words0", "Topics0", "Verbs0", "Grammar words0"]);
 
     // Cleared: back to the totals.
-    await user.clear(screen.getByRole("searchbox", { name: "Search packs" }));
+    await user.clear(screen.getByRole("searchbox", { name: "Search" }));
     expect(labels()).toEqual(["All7", "Most common words3", "Topics2", "Verbs1", "Grammar words1"]);
   });
 
   describe("when the category chosen has no match but others do", () => {
     it("says so, counts the matches elsewhere, and shows them all on request", async () => {
       const user = userEvent.setup();
-      renderApp("/add-words");
+      renderApp("/deck/packs");
       await user.click(await screen.findByRole("button", { name: /^Topics/ }));
-      await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "dutch");
+      await user.type(screen.getByRole("searchbox", { name: "Search" }), "dutch");
       expect(document.querySelector(".empty-title")).toHaveTextContent("No packs in Topics match “dutch”");
       // The category's name is picked out from the rest of the sentence.
       expect(screen.getByText("Topics", { selector: ".category-name" })).toBeInTheDocument();
@@ -459,22 +444,22 @@ describe("pack categories", () => {
 
       await user.click(screen.getByRole("button", { name: "Show results in all categories" }));
       expect(names()).toEqual(["Dutch words 1–500", "Dutch words 501–1000", "Dutch words 1001–1500"]);
-      expect(screen.getByRole("button", { name: /^All/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("button", { name: /^All\d/ })).toHaveAttribute("aria-pressed", "true");
     });
 
     it("says \"1 pack matches\" for a single match", async () => {
       const user = userEvent.setup();
-      renderApp("/add-words");
+      renderApp("/deck/packs");
       await user.click(await screen.findByRole("button", { name: /^Topics/ }));
-      await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "prepositions");
+      await user.type(screen.getByRole("searchbox", { name: "Search" }), "prepositions");
       expect(screen.getByText("1 pack matches in other categories.")).toBeInTheDocument();
     });
 
     it("still offers to request the pack when no category has a match", async () => {
       const user = userEvent.setup();
-      renderApp("/add-words");
+      renderApp("/deck/packs");
       await user.click(await screen.findByRole("button", { name: /^Topics/ }));
-      await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "zebra");
+      await user.type(screen.getByRole("searchbox", { name: "Search" }), "zebra");
       expect(screen.getByText("No packs match “zebra”")).toBeInTheDocument();
       expect(screen.getByRole("button", { name: "Request this pack" })).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Show results in all categories" })).not.toBeInTheDocument();
@@ -483,16 +468,16 @@ describe("pack categories", () => {
 
   describe("the All filter flashing", () => {
     const search = (term: string) =>
-      userEvent.type(screen.getByRole("searchbox", { name: "Search packs" }), term);
-    const all = () => screen.getByRole("button", { name: /^All/ });
+      userEvent.type(screen.getByRole("searchbox", { name: "Search" }), term);
+    const all = () => screen.getByRole("button", { name: /^All\d/ });
 
     it("flashes when the chosen category has no match but other categories do", async () => {
       const user = userEvent.setup();
-      renderApp("/add-words");
+      renderApp("/deck/packs");
       await user.click(await screen.findByRole("button", { name: /^Topics/ }));
       expect(all()).not.toHaveClass("flash");
       // "dutch" is in the frequency packs, which are in Most common words, not in Topics.
-      await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "dutch");
+      await user.type(screen.getByRole("searchbox", { name: "Search" }), "dutch");
       expect(all()).toHaveClass("flash");
       // It is only a flash.
       await waitFor(() => expect(all()).not.toHaveClass("flash"), { timeout: 3000 });
@@ -500,35 +485,35 @@ describe("pack categories", () => {
 
     it("does not flash when the chosen category has a match", async () => {
       const user = userEvent.setup();
-      renderApp("/add-words");
+      renderApp("/deck/packs");
       await user.click(await screen.findByRole("button", { name: /^Topics/ }));
-      await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "rain");
+      await user.type(screen.getByRole("searchbox", { name: "Search" }), "rain");
       expect(all()).not.toHaveClass("flash");
     });
 
     it("does not flash when no category has a match", async () => {
       const user = userEvent.setup();
-      renderApp("/add-words");
+      renderApp("/deck/packs");
       await user.click(await screen.findByRole("button", { name: /^Topics/ }));
-      await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "zebra");
+      await user.type(screen.getByRole("searchbox", { name: "Search" }), "zebra");
       expect(all()).not.toHaveClass("flash");
     });
 
     it("does not flash when All is chosen, or when nothing has been searched for", async () => {
       const user = userEvent.setup();
-      renderApp("/add-words");
+      renderApp("/deck/packs");
       await screen.findByRole("button", { name: /^Topics/ });
       await search("dutch");
       expect(all()).not.toHaveClass("flash");
-      await user.clear(screen.getByRole("searchbox", { name: "Search packs" }));
+      await user.clear(screen.getByRole("searchbox", { name: "Search" }));
       await user.click(screen.getByRole("button", { name: /^Topics/ }));
       expect(all()).not.toHaveClass("flash");
     });
 
     it("flashes again when another category with no match is chosen", async () => {
       const user = userEvent.setup();
-      renderApp("/add-words");
-      await user.type(await screen.findByRole("searchbox", { name: "Search packs" }), "dutch");
+      renderApp("/deck/packs");
+      await user.type(await screen.findByRole("searchbox", { name: "Search" }), "dutch");
       await user.click(screen.getByRole("button", { name: /^Topics/ }));
       expect(all()).toHaveClass("flash");
       await user.click(screen.getByRole("button", { name: /^Verbs/ }));
@@ -536,20 +521,20 @@ describe("pack categories", () => {
     });
   });
 
-  it("counts the way the list is shown, so hiding packs already in the deck lowers the counts", async () => {
+  it("counts the way the list is shown, so My packs lowers the counts", async () => {
     mock.handlers[`GET /packs?${EN_NL}`] = () =>
       json(200, { packs: packs.map((p) => (p.id === "t1" ? { ...p, addedCount: 10 } : p)) });
     const user = userEvent.setup();
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     const group = await screen.findByRole("group", { name: "Category" });
-    await user.click(screen.getByRole("button", { name: "Hide packs already in deck" }));
+    await user.click(screen.getByRole("button", { name: "My packs" }));
     const labels = within(group).getAllByRole("button").map((b) => b.textContent);
-    expect(labels).toEqual(["All6", "Most common words3", "Topics1", "Verbs1", "Grammar words1"]);
+    expect(labels).toEqual(["All1", "Most common words0", "Topics1", "Verbs0", "Grammar words0"]);
   });
 
   it("shows only the chosen category, and all packs again on All", async () => {
     const user = userEvent.setup();
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     await user.click(await screen.findByRole("button", { name: /^Topics/ }));
     expect(names()).toEqual(["Food: the basics", "Weather"]);
     expect(screen.getByRole("button", { name: /^Topics/ })).toHaveAttribute("aria-pressed", "true");
@@ -557,114 +542,147 @@ describe("pack categories", () => {
     await user.click(screen.getByRole("button", { name: /^Grammar words/ }));
     expect(names()).toEqual(["Prepositions"]);
 
-    await user.click(screen.getByRole("button", { name: /^All/ }));
+    await user.click(screen.getByRole("button", { name: /^All\d/ }));
     expect(names()).toHaveLength(7);
   });
 
   it("lists the frequency packs in number order, not letter order", async () => {
     const user = userEvent.setup();
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     await user.click(await screen.findByRole("button", { name: /^Most common words/ }));
     expect(names()).toEqual(["Dutch words 1–500", "Dutch words 501–1000", "Dutch words 1001–1500"]);
   });
 
   it("combines the category with the search box", async () => {
     const user = userEvent.setup();
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     await user.click(await screen.findByRole("button", { name: /^Topics/ }));
-    await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "rain");
+    await user.type(screen.getByRole("searchbox", { name: "Search" }), "rain");
     expect(names()).toEqual(["Weather"]);
 
-    await user.clear(screen.getByRole("searchbox", { name: "Search packs" }));
-    await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "verbs");
+    await user.clear(screen.getByRole("searchbox", { name: "Search" }));
+    await user.type(screen.getByRole("searchbox", { name: "Search" }), "verbs");
     // a verbs pack, but not a topic: the search is not empty, it is the category that has none
     expect(document.querySelector(".empty-title")).toHaveTextContent("No packs in Topics match “verbs”");
   });
 
-  it("says so when everything in the category is already in the deck and hidden", async () => {
+  it("shows all the packs, opening on All packs, or only the ones entirely in the deck", async () => {
+    // Weather is all in the deck; Food is only partly in it, so it is not one of mine.
     mock.handlers[`GET /packs?${EN_NL}`] = () =>
-      json(200, { packs: packs.map((p) => (p.category === "verbs" ? { ...p, addedCount: 10 } : p)) });
+      json(200, {
+        packs: packs.map((p) =>
+          p.name === "Weather" ? { ...p, addedCount: 10 } : p.name === "Food: the basics" ? { ...p, addedCount: 4 } : p,
+        ),
+      });
     const user = userEvent.setup();
-    renderApp("/add-words");
+    renderApp("/deck/packs");
+    const scopes = within(await screen.findByRole("group", { name: "Show packs" }));
+    expect(scopes.getAllByRole("button").map((b) => b.textContent)).toEqual(["My packs", "All packs"]);
+    expect(scopes.getByRole("button", { name: "All packs" })).toHaveAttribute("aria-pressed", "true");
+    await screen.findAllByRole("heading", { level: 2 });
+    expect(names()).toHaveLength(7);
+
+    await user.click(scopes.getByRole("button", { name: "My packs" }));
+    expect(names()).toEqual(["Weather"]);
+
+    await user.click(scopes.getByRole("button", { name: "All packs" }));
+    expect(names()).toHaveLength(7);
+  });
+
+  it("has no button to hide the packs already in the deck any more", async () => {
+    renderApp("/deck/packs");
+    await screen.findByRole("group", { name: "Show packs" });
+    expect(screen.queryByRole("button", { name: /hide packs/i })).not.toBeInTheDocument();
+  });
+
+  it("says so when none of the packs in the category are entirely in the deck", async () => {
+    const user = userEvent.setup();
+    renderApp("/deck/packs");
     await user.click(await screen.findByRole("button", { name: /^Verbs/ }));
-    await user.click(screen.getByRole("button", { name: "Hide packs already in deck" }));
-    expect(screen.getByText("Every pack here is already in your deck.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "My packs" }));
+    expect(screen.getByText("None of the packs here are entirely in your deck yet.")).toBeInTheDocument();
   });
 
   it("does not offer the filter when every pack is in one category", async () => {
     mock.handlers[`GET /packs?${EN_NL}`] = () => json(200, { packs: packs.filter((p) => p.category === "topic") });
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     await screen.findByRole("link", { name: "Weather" });
     expect(screen.queryByRole("group", { name: "Category" })).not.toBeInTheDocument();
   });
 
   describe("remembering the filters", () => {
-    const goToDashboardAndBack = async (user: ReturnType<typeof userEvent.setup>) => {
+    // Back on the Packs view when `packs` is set, otherwise on the Words view that My deck opens.
+    const goToDashboardAndBack = async (user: ReturnType<typeof userEvent.setup>, packs = true) => {
       await user.click(screen.getByRole("link", { name: "Dashboard" }));
       await screen.findByRole("heading", { name: "Dashboard" });
-      await user.click(screen.getByRole("link", { name: "Add words" }));
-      await screen.findByRole("heading", { name: "Add words" });
+      await user.click(screen.getByRole("link", { name: "My deck" }));
+      await screen.findByRole("heading", { name: "My deck" });
+      if (packs) await user.click(screen.getByRole("link", { name: "Packs" }));
     };
 
-    it("finds the category, search text, and hide toggle as they were after leaving and coming back", async () => {
+    it("finds the category, search text, and My packs as they were after leaving and coming back", async () => {
+      mock.handlers[`GET /packs?${EN_NL}`] = () =>
+        json(200, { packs: packs.map((p) => (p.name === "Weather" ? { ...p, addedCount: 10 } : p)) });
       const user = userEvent.setup();
-      renderApp("/add-words");
+      renderApp("/deck/packs");
       await user.click(await screen.findByRole("button", { name: /^Topics/ }));
-      await user.click(screen.getByRole("button", { name: "Hide packs already in deck" }));
-      await user.type(screen.getByRole("searchbox", { name: "Search packs" }), "rain");
+      await user.click(screen.getByRole("button", { name: "My packs" }));
+      await user.type(screen.getByRole("searchbox", { name: "Search" }), "rain");
       expect(names()).toEqual(["Weather"]);
 
       await goToDashboardAndBack(user);
 
       expect(await screen.findByRole("button", { name: /^Topics/ })).toHaveAttribute("aria-pressed", "true");
-      expect(screen.getByRole("button", { name: "Hide packs already in deck" })).toHaveAttribute("aria-pressed", "true");
-      expect(screen.getByRole("searchbox", { name: "Search packs" })).toHaveValue("rain");
+      expect(screen.getByRole("button", { name: "My packs" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("searchbox", { name: "Search" })).toHaveValue("rain");
       expect(names()).toEqual(["Weather"]);
     });
 
-    it("remembers that you were searching for words", async () => {
+    it("remembers that you were searching for words, and which ones", async () => {
       mock.handlers["GET /concepts/search"] = () => json(200, { concepts: [], hasMore: false });
       const user = userEvent.setup();
-      renderApp("/add-words");
-      await user.click(await screen.findByRole("button", { name: "Words" }));
-      await user.type(screen.getByRole("searchbox", { name: "Search words" }), "hond");
+      renderApp("/deck");
+      await user.click(await screen.findByRole("button", { name: "All words" }));
+      await user.type(screen.getByRole("searchbox", { name: "Search" }), "hond");
 
-      await goToDashboardAndBack(user);
+      await goToDashboardAndBack(user, false);
 
-      expect(await screen.findByRole("button", { name: "Words" })).toHaveAttribute("aria-pressed", "true");
-      expect(screen.getByRole("searchbox", { name: "Search words" })).toHaveValue("hond");
+      expect(await screen.findByRole("button", { name: "All words" })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("searchbox", { name: "Search" })).toHaveValue("hond");
       // The results for the remembered text are fetched at once, without waiting for a pause.
       await waitFor(() => expect(mock.calls.some((c) => c.includes("/concepts/search?q=hond"))).toBe(true));
     });
 
     it("survives reloading the page", async () => {
       const user = userEvent.setup();
-      const view = renderApp("/add-words");
+      const view = renderApp("/deck/packs");
       await user.click(await screen.findByRole("button", { name: /^Verbs/ }));
       view.unmount();
 
-      renderApp("/add-words");
+      renderApp("/deck/packs");
       expect(await screen.findByRole("button", { name: /^Verbs/ })).toHaveAttribute("aria-pressed", "true");
       expect(names()).toEqual(["Verbs: movement"]);
     });
 
     it("starts clean the first time, and when what was remembered is no longer valid", async () => {
       sessionStorage.setItem("remembered:packs:category", JSON.stringify("bogus"));
-      sessionStorage.setItem("remembered:packs:mode", JSON.stringify("nonsense"));
-      sessionStorage.setItem("remembered:packs:query", "{not json");
-      renderApp("/add-words");
-      expect(await screen.findByRole("button", { name: /^All/ })).toHaveAttribute("aria-pressed", "true");
-      expect(screen.getByRole("button", { name: "Packs" })).toHaveAttribute("aria-pressed", "true");
-      expect(screen.getByRole("searchbox", { name: "Search packs" })).toHaveValue("");
+      sessionStorage.setItem("remembered:deck:scope", JSON.stringify("nonsense"));
+      sessionStorage.setItem("remembered:deck:query", "{not json");
+      renderApp("/deck/packs");
+      expect(await screen.findByRole("button", { name: /^All\d/ })).toHaveAttribute("aria-pressed", "true");
+      expect(screen.getByRole("link", { name: "Packs" })).toHaveAttribute("aria-current", "page");
+      expect(screen.getByRole("searchbox", { name: "Search" })).toHaveValue("");
+      await screen.findAllByRole("heading", { level: 2 });
       expect(names()).toHaveLength(7);
     });
   });
 
   it("is only for packs: the word search has no category filter", async () => {
     const user = userEvent.setup();
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     await screen.findByRole("group", { name: "Category" });
-    await user.click(screen.getByRole("button", { name: "Words" }));
+    await user.click(screen.getByRole("link", { name: "Words" }));
+    await screen.findByRole("group", { name: "Show words" });
     expect(screen.queryByRole("group", { name: "Category" })).not.toBeInTheDocument();
   });
 });
@@ -677,14 +695,14 @@ describe("word search", () => {
   });
   const lastSearch = () => mock.calls.filter((c) => c.startsWith("GET /concepts/search")).at(-1)!;
 
+  // The Words view, showing all the words, and its search box.
   async function openWords(user: ReturnType<typeof userEvent.setup>) {
-    renderApp("/add-words");
-    await screen.findByRole("link", { name: "Sample pack" });
-    await user.click(screen.getByRole("button", { name: "Words" }));
-    return screen.getByRole("searchbox", { name: "Search words" });
+    renderApp("/deck");
+    await user.click(await screen.findByRole("button", { name: "All words" }));
+    return screen.getByRole("searchbox", { name: "Search" });
   }
 
-  it("asks for a longer term, then lists matches and adds one", async () => {
+  it("lists the words with nothing typed, then the matches, and adds one", async () => {
     const user = userEvent.setup();
     let added = false;
     mock.handlers["GET /concepts/search"] = () =>
@@ -695,40 +713,18 @@ describe("word search", () => {
     };
 
     const box = await openWords(user);
-    expect(screen.getByText(/at least two letters/)).toBeInTheDocument();
+    // With nothing typed, the words are listed (the server puts them in alphabetical order).
+    expect(await screen.findByText("de hond")).toBeInTheDocument();
+    expect(lastSearch()).toContain("q=&");
     expect(screen.queryByRole("link", { name: "Sample pack" })).not.toBeInTheDocument();
 
     await user.type(box, "hond");
+    await vi.waitFor(() => expect(lastSearch()).toContain("q=hond")); // once typing pauses
     expect(await screen.findByText("de hond")).toBeInTheDocument();
-    expect(lastSearch()).toContain("q=hond");
+    expect(lastSearch()).not.toContain("hideInDeck");
 
     await user.click(screen.getByRole("button", { name: "Add dog to my deck" }));
     expect(await screen.findByText("In deck")).toBeInTheDocument();
-  });
-
-  it("keeps a word you just added while hiding added results, until the filter changes", async () => {
-    const user = userEvent.setup();
-    let added = false;
-    mock.handlers["GET /concepts/search"] = () =>
-      json(200, { concepts: added ? [] : [word("c9", "dog", "hond")], hasMore: false });
-    mock.handlers["POST /concepts/c9/add"] = () => {
-      added = true;
-      return json(201, { added: 1, alreadyInDeck: 0 });
-    };
-
-    const box = await openWords(user);
-    await user.click(screen.getByRole("button", { name: "Hide words already in deck" }));
-    await user.type(box, "hond");
-    await user.click(await screen.findByRole("button", { name: "Add dog to my deck" }));
-
-    expect(lastSearch()).toContain("hideInDeck=1");
-    expect(await screen.findByText("In deck")).toBeInTheDocument();
-    // The server no longer returns it, but it stays put.
-    expect(screen.getByText("de hond")).toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Hide words already in deck" }));
-    await user.click(screen.getByRole("button", { name: "Hide words already in deck" }));
-    await waitFor(() => expect(screen.queryByText("de hond")).not.toBeInTheDocument());
   });
 
   it("loads more matches on request", async () => {
@@ -740,9 +736,10 @@ describe("word search", () => {
 
     const box = await openWords(user);
     await user.type(box, "do");
+    await vi.waitFor(() => expect(lastSearch()).toContain("q=do&")); // once typing pauses
     expect(await screen.findByText("de doen")).toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Load more matches" }));
+    await user.click(await screen.findByRole("button", { name: "Load more matches" }));
     expect(await screen.findByText("de hond")).toBeInTheDocument();
     expect(screen.getByText("de doen")).toBeInTheDocument();
     expect(lastSearch()).toContain("offset=50");
@@ -752,7 +749,7 @@ describe("word search", () => {
 
 describe("pack detail", () => {
   it("lists words with articles and per-word status", async () => {
-    renderApp(`/add-words/p1`);
+    renderApp(`/deck/packs/p1`);
     expect(await screen.findByRole("heading", { name: "Sample pack" })).toBeInTheDocument();
 
     const items = await screen.findAllByRole("listitem");
@@ -773,7 +770,7 @@ describe("pack detail", () => {
       return json(201, { added: 2, alreadyInDeck: 0 });
     };
     const user = userEvent.setup();
-    renderApp(`/add-words/p1`);
+    renderApp(`/deck/packs/p1`);
     await user.click(await screen.findByRole("button", { name: "Add house to my deck" }));
 
     expect(bodies).toEqual([{ fromLanguage: "en", toLanguage: "nl", bothDirections: true }]);
@@ -789,7 +786,7 @@ describe("pack detail", () => {
       return json(200, { added: 4, alreadyInDeck: 2, unavailable: 1 });
     };
     const user = userEvent.setup();
-    renderApp(`/add-words/p1`);
+    renderApp(`/deck/packs/p1`);
     await user.click(await screen.findByRole("button", { name: "Add all to my deck" }));
 
     // The spinner holds the request for a moment, so wait for the message itself.
@@ -801,7 +798,7 @@ describe("pack detail", () => {
   });
 
   it("has no separate button for the reverse direction", async () => {
-    renderApp(`/add-words/p1`);
+    renderApp(`/deck/packs/p1`);
     await screen.findByRole("button", { name: "Add all to my deck" });
     expect(screen.queryByRole("button", { name: /reverse/i })).not.toBeInTheDocument();
   });
@@ -813,24 +810,24 @@ describe("pack detail", () => {
     // English to Dutch is complete, but the other way round is missing a word: there is still work to do.
     mock.handlers[`GET /packs?${EN_NL}`] = () => json(200, pack(3));
     mock.handlers[`GET /packs?${NL_EN}`] = () => json(200, pack(2));
-    const view = renderApp(`/add-words/p1`);
+    const view = renderApp(`/deck/packs/p1`);
     expect(await screen.findByRole("button", { name: "Add all to my deck" })).toBeEnabled();
     view.unmount();
 
     mock.handlers[`GET /packs?${NL_EN}`] = () => json(200, pack(3));
-    const done = renderApp(`/add-words/p1`);
+    const done = renderApp(`/deck/packs/p1`);
     expect(await screen.findByRole("button", { name: "All words added" })).toBeDisabled();
     done.unmount();
 
     mock.handlers[`GET /packs?${EN_NL}`] = () => json(200, pack(0, 0));
-    renderApp(`/add-words/p1`);
+    renderApp(`/deck/packs/p1`);
     await waitFor(() => expect(screen.getByRole("button", { name: "Add all to my deck" })).toBeDisabled());
   });
 
   it("explains when the pack does not exist", async () => {
     mock.handlers[`GET /packs/nope?${EN_NL}&limit=1000`] = () =>
       json(404, { error: "Pack not found" });
-    renderApp(`/add-words/nope`);
+    renderApp(`/deck/packs/nope`);
     expect(await screen.findByText("That pack was not found.")).toBeInTheDocument();
   });
 
@@ -847,7 +844,7 @@ describe("pack detail", () => {
     mock.handlers[`GET /packs/p1?${EN_NL}&limit=1000`] = () =>
       json(200, { pack, concepts: page(0, 53) });
 
-    renderApp(`/add-words/p1`);
+    renderApp(`/deck/packs/p1`);
     expect(await screen.findByText("word52")).toBeInTheDocument();
     expect(screen.getByText("word0")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load more" })).not.toBeInTheDocument();
@@ -861,7 +858,7 @@ describe("dashboard link", () => {
     mock.handlers["GET /study/counts"] = () =>
       json(200, { now: "x", counts: { learning: 0, review: 0, new: 0 } });
     renderApp("/");
-    expect(await screen.findByRole("link", { name: "Browse words" })).toHaveAttribute("href", "/add-words");
+    expect(await screen.findByRole("link", { name: "Browse word packs" })).toHaveAttribute("href", "/deck/packs");
   });
 });
 
@@ -897,7 +894,7 @@ describe("looking at a word as a card", () => {
   describe("on a pack", () => {
     it("opens the card, English to Dutch, with its sentences and forms", async () => {
       const user = userEvent.setup();
-      renderApp("/add-words/p1");
+      renderApp("/deck/packs/p1");
       const dialog = await open(user);
 
       expect(dialog).toHaveAccessibleName("Card: dog");
@@ -915,7 +912,7 @@ describe("looking at a word as a card", () => {
 
     it("has no deck status, since the word may not be in the deck", async () => {
       const user = userEvent.setup();
-      renderApp("/add-words/p1");
+      renderApp("/deck/packs/p1");
       const dialog = await open(user, "Open card: house");
       expect(await within(dialog).findByText("No example sentences yet.")).toBeInTheDocument();
       expect(within(dialog).queryByLabelText("Where this card stands")).not.toBeInTheDocument();
@@ -925,7 +922,7 @@ describe("looking at a word as a card", () => {
     it("shows the words straight away, and says so if the sentences cannot be loaded", async () => {
       mock.handlers[`GET /concepts/c1?${EN_NL}`] = () => json(500, { error: "boom" });
       const user = userEvent.setup();
-      renderApp("/add-words/p1");
+      renderApp("/deck/packs/p1");
       const dialog = await open(user);
       expect(within(dialog).getByText("de hond")).toBeInTheDocument();
       expect(await within(dialog).findByText("Could not load the example sentences.")).toBeInTheDocument();
@@ -933,7 +930,7 @@ describe("looking at a word as a card", () => {
 
     it("opens a word that has no Dutch yet, with an empty back", async () => {
       const user = userEvent.setup();
-      renderApp("/add-words/p1");
+      renderApp("/deck/packs/p1");
       const dialog = await open(user, "Open card: orphan");
       expect(dialog).toHaveAccessibleName("Card: orphan");
       // The front shows the word; the back has nothing to show yet.
@@ -943,7 +940,7 @@ describe("looking at a word as a card", () => {
 
     it("closes with Escape or Close, and focus goes back to the word", async () => {
       const user = userEvent.setup();
-      renderApp("/add-words/p1");
+      renderApp("/deck/packs/p1");
       await open(user);
       await user.keyboard("{Escape}");
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
@@ -956,7 +953,7 @@ describe("looking at a word as a card", () => {
 
     it("is not opened by the Add button, which is its own control", async () => {
       const user = userEvent.setup();
-      renderApp("/add-words/p1");
+      renderApp("/deck/packs/p1");
       await user.click(await screen.findByRole("button", { name: "Add house to my deck" }));
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     });
@@ -968,7 +965,7 @@ describe("looking at a word as a card", () => {
         return json(201, { ok: true });
       };
       const user = userEvent.setup();
-      renderApp("/add-words/p1");
+      renderApp("/deck/packs/p1");
       const dialog = await open(user);
       await user.click(within(dialog).getByRole("button", { name: "Report a problem" }));
       await user.click(within(dialog).getByRole("button", { name: "Send report" }));
@@ -985,10 +982,9 @@ describe("looking at a word as a card", () => {
           hasMore: false,
         });
       const user = userEvent.setup();
-      renderApp("/add-words");
-      await screen.findByRole("link", { name: "Sample pack" });
-      await user.click(screen.getByRole("button", { name: "Words" }));
-      await user.type(screen.getByRole("searchbox", { name: "Search words" }), "hond");
+      renderApp("/deck");
+      await user.click(await screen.findByRole("button", { name: "All words" }));
+      await user.type(screen.getByRole("searchbox", { name: "Search" }), "hond");
 
       const dialog = await open(user);
       expect(dialog).toHaveAccessibleName("Card: dog");
@@ -999,7 +995,7 @@ describe("looking at a word as a card", () => {
   });
 });
 
-describe("the explainer on the Add words page", () => {
+describe("the explainer on the pages that add words", () => {
   let seen: boolean;
   let patches: unknown[];
   const settings = () => ({
@@ -1024,11 +1020,9 @@ describe("the explainer on the Add words page", () => {
   });
 
   it("explains adding words the first time, in place of the page", async () => {
-    renderApp("/add-words");
-    const intro = await screen.findByRole("region", { name: "How adding words works" });
-    expect(intro).toHaveTextContent("pre-made packs");
-    expect(intro).toHaveTextContent("individual words");
-    expect(intro).toHaveTextContent("Adding a word adds two cards:");
+    renderApp("/deck/packs");
+    const intro = await screen.findByRole("region", { name: "Welcome to your word deck!" });
+    expect(intro).toHaveTextContent("Every word you add to your deck becomes two cards, one for each direction:");
     expect(within(intro).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
       "The forward direction tests your ability to produce a word on command.",
       "The reverse direction tests your ability to recognize a word when you see it.",
@@ -1037,64 +1031,64 @@ describe("the explainer on the Add words page", () => {
     expect(intro).not.toHaveTextContent("food"); // no examples of packs
     expect(within(intro).getByRole("button", { name: "Got it" })).toBeInTheDocument();
     // Nothing else of the page is there to use until it has been read.
-    expect(screen.queryByRole("heading", { name: "Add words" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "My deck" })).not.toBeInTheDocument();
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Sample pack" })).not.toBeInTheDocument();
   });
 
   it("shows the page itself after Got it", async () => {
     const user = userEvent.setup();
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     await user.click(await screen.findByRole("button", { name: "Got it" }));
-    expect(await screen.findByRole("heading", { name: "Add words" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "My deck" })).toBeInTheDocument();
     expect(await screen.findByRole("link", { name: "Sample pack" })).toBeInTheDocument();
   });
 
   it("goes away at once on Got it, and is saved for the account", async () => {
     const user = userEvent.setup();
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     await user.click(await screen.findByRole("button", { name: "Got it" }));
-    expect(screen.queryByRole("region", { name: "How adding words works" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Welcome to your word deck!" })).not.toBeInTheDocument();
     await waitFor(() => expect(patches).toEqual([{ addWordsIntroSeen: true }]));
   });
 
   it("is not shown again once dismissed, however the page is reached", async () => {
     const user = userEvent.setup();
-    const view = renderApp("/add-words");
+    const view = renderApp("/deck/packs");
     await user.click(await screen.findByRole("button", { name: "Got it" }));
     await waitFor(() => expect(patches).toHaveLength(1));
     view.unmount();
 
-    renderApp("/add-words");
-    await screen.findByRole("searchbox", { name: "Search packs" });
-    expect(screen.queryByRole("region", { name: "How adding words works" })).not.toBeInTheDocument();
+    renderApp("/deck/packs");
+    await screen.findByRole("searchbox", { name: "Search" });
+    expect(screen.queryByRole("region", { name: "Welcome to your word deck!" })).not.toBeInTheDocument();
   });
 
   it("is not shown to someone who has already dismissed it", async () => {
     seen = true;
-    renderApp("/add-words");
-    await screen.findByRole("searchbox", { name: "Search packs" });
+    renderApp("/deck/packs");
+    await screen.findByRole("searchbox", { name: "Search" });
     expect(screen.queryByRole("button", { name: "Got it" })).not.toBeInTheDocument();
   });
 
   it("also stands in for a pack's page, which the dashboard links to directly", async () => {
     const user = userEvent.setup();
-    renderApp("/add-words/p1");
-    expect(await screen.findByRole("region", { name: "How adding words works" })).toBeInTheDocument();
-    expect(screen.queryByRole("heading", { name: "Sample pack", level: 1 })).not.toBeInTheDocument();
+    renderApp("/deck/packs/p1");
+    expect(await screen.findByRole("region", { name: "Welcome to your word deck!" })).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Sample pack", level: 2 })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Add all to my deck" })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Got it" }));
     // Then the pack the link was for, not the list of packs.
-    expect(await screen.findByRole("heading", { name: "Sample pack", level: 1 })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Sample pack", level: 2 })).toBeInTheDocument();
     await waitFor(() => expect(patches).toEqual([{ addWordsIntroSeen: true }]));
   });
 
   it("comes back if saving the dismissal fails, so it is not lost silently", async () => {
     mock.handlers["PATCH /settings"] = () => json(500, { error: "boom" });
     const user = userEvent.setup();
-    renderApp("/add-words");
+    renderApp("/deck/packs");
     await user.click(await screen.findByRole("button", { name: "Got it" }));
-    expect(await screen.findByRole("region", { name: "How adding words works" })).toBeInTheDocument();
+    expect(await screen.findByRole("region", { name: "Welcome to your word deck!" })).toBeInTheDocument();
   });
 });

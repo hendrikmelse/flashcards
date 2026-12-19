@@ -1,5 +1,5 @@
 import { and, desc, eq, isNull } from "drizzle-orm";
-import { UNDO_WINDOW_MS, type SubmitReviewInput } from "@flashcards/shared";
+import type { SubmitReviewInput } from "@flashcards/shared";
 import { reviewLogs, userCards, users, type CardBefore } from "../db/schema.js";
 import type { Db } from "../db/types.js";
 import type { CardStateName, Scheduler } from "../srs/engine.js";
@@ -134,8 +134,6 @@ function snapshotOf(card: typeof userCards.$inferSelect): CardBefore {
 export type UndoOutcome =
   | { kind: "ok"; result: ReviewResult & { undone: true } }
   | { kind: "not_found" }
-  /** Too long ago. */
-  | { kind: "expired" }
   /** The card has been answered again since, or changed some other way. */
   | { kind: "superseded" }
   /** Answered before undo existed, so there is nothing to restore it from. */
@@ -143,8 +141,8 @@ export type UndoOutcome =
 
 // Takes an answer back: the card goes back to how it was before it, and the log row is marked undone
 // (it stays, since the log is append-only, but no longer counts as a review). Only the latest answer
-// of a card can be undone, and only for a short while. Undoing twice is the same as undoing once.
-export async function undoReview(db: Db, userId: string, clientReviewId: string, now: Date): Promise<UndoOutcome> {
+// of a card can be undone, however long ago it was given. Undoing twice is the same as undoing once.
+export async function undoReview(db: Db, userId: string, clientReviewId: string): Promise<UndoOutcome> {
   return db.transaction(async (tx): Promise<UndoOutcome> => {
     const [log] = await tx
       .select()
@@ -176,7 +174,6 @@ export async function undoReview(db: Db, userId: string, clientReviewId: string,
     if (fresh?.undoneAt) return { kind: "ok", result: resultOf(card, true) };
 
     if (!log.cardBefore) return { kind: "unavailable" };
-    if (now.getTime() - log.reviewedAt.getTime() > UNDO_WINDOW_MS) return { kind: "expired" };
 
     const [latest] = await tx
       .select({ id: reviewLogs.id })
@@ -202,7 +199,7 @@ export async function undoReview(db: Db, userId: string, clientReviewId: string,
       })
       .where(eq(userCards.id, card.id))
       .returning();
-    await tx.update(reviewLogs).set({ undoneAt: now }).where(eq(reviewLogs.id, log.id));
+    await tx.update(reviewLogs).set({ undoneAt: new Date() }).where(eq(reviewLogs.id, log.id));
     return { kind: "ok", result: resultOf(back!, false) };
   });
 }

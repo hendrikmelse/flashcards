@@ -79,7 +79,7 @@ describe("the footer on every page", () => {
   };
 
   it("is on the pages of the app", async () => {
-    for (const path of ["/", "/study", "/deck", "/add-words", "/reports", "/settings", "/how-it-works"]) {
+    for (const path of ["/", "/study", "/deck", "/deck/packs", "/reports", "/settings", "/how-it-works"]) {
       const footer = await onPage(path, true);
       expect(within(footer).getByRole("link", { name: "Privacy policy" })).toHaveAttribute("href", "/privacy");
       cleanup();

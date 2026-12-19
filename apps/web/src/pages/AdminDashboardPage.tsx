@@ -56,10 +56,10 @@ export function AdminDashboardPage() {
             </div>
             <div className="stats">
               <Stat label="Open reports" value={stats.data.openReports.total} />
-              <Stat label="Word problems" value={stats.data.openReports.byKind.card} hint="Open" />
+              <Stat label="Words" value={stats.data.openReports.byKind.card} hint="Open" />
               <Stat label="Bugs" value={stats.data.openReports.byKind.bug} hint="Open" />
-              <Stat label="Suggestions" value={stats.data.openReports.byKind.suggestion} hint="Open" />
-              <Stat label="Pack requests" value={stats.data.openReports.byKind.pack_request} hint="Open" />
+              <Stat label="Features" value={stats.data.openReports.byKind.suggestion} hint="Open" />
+              <Stat label="Packs" value={stats.data.openReports.byKind.pack_request} hint="Open" />
             </div>
           </section>
         </>

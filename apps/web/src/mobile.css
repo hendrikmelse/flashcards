@@ -233,7 +233,8 @@
     scrollbar-width: none; /* it scrolls if it must, without a bar across the buttons */
   }
 
-  .toggle button {
+  .toggle button,
+  .toggle a {
     padding: 0.4rem 0.5rem;
     font-size: 0.9rem;
     white-space: nowrap;

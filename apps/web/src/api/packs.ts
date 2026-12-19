@@ -45,17 +45,16 @@ const MIN_SPINNER_MS = 300;
 const SEARCH_PAGE_SIZE = 50;
 
 // Words matching `term` (either language of the direction), a page at a time.
-// Waits for a term of two or more characters, and keeps the previous results
+// An empty term lists every word, alphabetically. Keeps the previous results
 // while typing.
-export function useConceptSearch(term: string, direction: Direction, hideInDeck: boolean) {
+export function useConceptSearch(term: string, direction: Direction) {
   return useInfiniteQuery({
-    queryKey: ["concept-search", direction.from, direction.to, term, hideInDeck],
-    enabled: term.length >= 2,
+    queryKey: ["concept-search", direction.from, direction.to, term],
     placeholderData: (previous) => previous,
     initialPageParam: 0,
     queryFn: async ({ pageParam }) => {
       const request = api<ConceptSearchResponse>(
-        `/concepts/search?q=${encodeURIComponent(term)}&${dirQuery(direction)}&limit=${SEARCH_PAGE_SIZE}&offset=${pageParam}${hideInDeck ? "&hideInDeck=1" : ""}`,
+        `/concepts/search?q=${encodeURIComponent(term)}&${dirQuery(direction)}&limit=${SEARCH_PAGE_SIZE}&offset=${pageParam}`,
       );
       // "Load more" shows a spinner; keep it from flashing. Not for the first page,
       // which should appear as soon as it is ready.
@@ -78,7 +77,7 @@ export function usePackConcepts(packId: string, direction: Direction) {
   });
 }
 
-// One word as a card, with all its example sentences, for the card view on the Add words pages.
+// One word as a card, with all its example sentences, for the card view in the deck's Words and Packs views.
 export function useConceptCard(conceptId: string, direction: Direction) {
   return useQuery({
     queryKey: ["concept", conceptId, direction.from, direction.to],

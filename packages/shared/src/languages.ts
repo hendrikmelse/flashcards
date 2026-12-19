@@ -42,7 +42,7 @@ export const REQUIRED_LANGUAGES: readonly LanguageCode[] = ["en", "nl"];
 export const PACK_TEXT_LANGUAGE: LanguageCode = "en";
 
 /**
- * The direction the Add words pages show words in, prompt language first. Words are added in this
+ * The direction the deck page shows words in, prompt language first. Words are added in this
  * direction and its opposite.
  */
 export const ADD_WORDS_DIRECTION: { from: LanguageCode; to: LanguageCode } = { from: "en", to: "nl" };

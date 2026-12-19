@@ -1,5 +1,5 @@
 import { PGlite } from "@electric-sql/pglite";
-import { eq } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
 import type { FastifyInstance } from "fastify";
@@ -37,10 +37,16 @@ type Card = {
 
 const get = async (url: string, c = cookies) =>
   app.inject({ method: "GET", url, cookies: c });
-const study = async () => (await get("/study")).json() as {
-  counts: { learning: number; review: number; new: number };
-  cards: Card[];
+// A session's cards: the ones that are due, then the new ones, which come in a request of their own.
+const studyFor = async (c = cookies) => {
+  const due = (await get("/study", c)).json() as {
+    counts: { learning: number; review: number; new: number };
+    cards: Card[];
+  };
+  const fresh = (await get("/study/new", c)).json() as { cards: Card[]; more: number };
+  return { ...due, cards: [...due.cards, ...fresh.cards], more: fresh.more };
 };
+const study = () => studyFor();
 const review = (
   userCardId: string,
   rating: string,
@@ -123,10 +129,23 @@ describe("GET /study", () => {
     expect(house.sentences).toEqual({ front: [[]], back: [[]] });
   });
 
-  it("honors the batch limit and validates query params", async () => {
-    expect(((await get("/study?limit=2")).json() as { cards: Card[] }).cards).toHaveLength(2);
-    expect((await get("/study?limit=0")).statusCode).toBe(400);
+  it("validates query params", async () => {
     expect((await get("/study?pair=english")).statusCode).toBe(400);
+    expect((await get("/study/new?pair=english")).statusCode).toBe(400);
+    expect((await get("/study/new?limit=0")).statusCode).toBe(400);
+    expect((await get("/study/new?limit=101")).statusCode).toBe(400);
+    expect((await app.inject({ method: "GET", url: "/study/new" })).statusCode).toBe(401);
+  });
+
+  it("gives as many new cards as asked for, or by default what the daily limit allows", async () => {
+    await setLimit(2);
+    const asked = (await get("/study/new?limit=3")).json() as { cards: Card[]; more: number };
+    expect(asked.cards).toHaveLength(3);
+    expect(asked.more).toBe(0);
+    const byDefault = (await get("/study/new")).json() as { cards: Card[]; more: number };
+    expect(byDefault.cards).toHaveLength(2);
+    expect(byDefault.more).toBe(1);
+    await setLimit(20);
   });
 
   it("caps new cards at the daily limit", async () => {
@@ -271,8 +290,8 @@ describe("study queue after reviews", () => {
     expect(counts.learning).toBe(1);
     const dog = cards.find((c) => c.state === "learning")!;
     expect(dog.front[0]!.lemma).toBe("dog");
-    // With so few cards, the one new card (water) is mixed in at the very front.
-    expect(cards.map((c) => c.state)).toEqual(["new", "learning"]);
+    // The new card (water) comes after the due ones here: the session decides where it goes.
+    expect(cards.map((c) => c.state)).toEqual(["learning", "new"]);
   });
 
   it("keeps graduated cards out until they are due, then offers them as reviews", async () => {
@@ -296,9 +315,9 @@ describe("study queue after reviews", () => {
 
     const after = await study();
     expect(after.counts.review).toBe(1);
-    // The new card opens the queue; then the review (the likeliest to be forgotten), and the
-    // learning card (recalled a moment ago) comes last.
-    expect(after.cards.map((c) => c.state)).toEqual(["new", "review", "learning"]);
+    // The review (the likeliest to be forgotten) comes first, then the learning card (recalled a
+    // moment ago); the new card comes separately, after them here.
+    expect(after.cards.map((c) => c.state)).toEqual(["review", "learning", "new"]);
   });
 
   it("does not count new cards that were marked Good or Easy against the daily limit", async () => {
@@ -346,7 +365,7 @@ describe("new card priority", () => {
   }
   // The new English to Dutch cards, in the order a session offers them.
   const newOrder = async (c: { session: string }) =>
-    ((await get("/study?limit=20", c)).json() as { cards: Card[] }).cards
+    (await studyFor(c)).cards
       .filter((x) => x.state === "new" && x.fromLanguage === "en")
       .map((x) => `${x.front[0]?.lemma}`);
 
@@ -404,7 +423,7 @@ describe("study queue order", () => {
     return me.cookies;
   }
   const order = async (c: { session: string }) =>
-    ((await get("/study?limit=50", c)).json() as { cards: Card[] }).cards.map((x) => `${x.state}:${x.front[0]?.lemma}`);
+    (await studyFor(c)).cards.map((x) => `${x.state}:${x.front[0]?.lemma}`);
 
   it("puts the review most likely to be forgotten first, not the most overdue", async () => {
     // dog: well learned (stability 100) and long overdue; house: shaky (stability 2), only a bit overdue.
@@ -415,7 +434,7 @@ describe("study queue order", () => {
     expect(await order(c)).toEqual(["review:house", "review:dog"]);
   });
 
-  it("opens the queue with a new card, ahead of the reviews", async () => {
+  it("keeps the new cards out of the queue of due cards, which the session mixes them into", async () => {
     const c = await reviews(
       [
         { key: "dog", stability: 3, daysAgo: 8 },
@@ -425,8 +444,10 @@ describe("study queue order", () => {
     );
     const out = await order(c);
     expect(out).toHaveLength(3);
-    // One new card among two reviews: it comes first, and the reviews keep their own order after it.
-    expect(out[0]).toBe("new:water");
+    // The two reviews are in /study, in their own order, and the new card is in /study/new.
+    const dueOnly = ((await get("/study", c)).json() as { cards: Card[] }).cards;
+    expect(dueOnly.map((x) => x.state)).toEqual(["review", "review"]);
+    expect(out[2]).toBe("new:water");
   });
 });
 
@@ -499,7 +520,7 @@ describe("no gap between sessions", () => {
     return me.cookies;
   }
   const states = async (c: { session: string }) =>
-    ((await get("/study?limit=50", c)).json() as { cards: Card[] }).cards.map((x) => x.state).sort();
+    (await studyFor(c)).cards.map((x) => x.state).sort();
   const counts = async (c: { session: string }) =>
     (await get("/study/counts", c)).json() as {
       counts: { learning: number; review: number; new: number };
@@ -648,8 +669,40 @@ describe("review cards come due at the start of a study day", () => {
         // Due when tomorrow's begins, so not yet.
         { userId: me.id, conceptId: cs[1]!.id, fromLanguage: "en", toLanguage: "nl", state: "review", stability: 5, difficulty: 5, lastReviewedAt: new Date(startOfToday.getTime() - 2 * 86_400_000), dueAt: nextStart },
       ]);
-    const { cards } = (await get("/study?limit=20", me.cookies)).json() as { cards: Card[] };
+    const { cards } = await studyFor(me.cookies);
     expect(cards).toHaveLength(1);
+  });
+});
+
+describe("a backlog of due cards", () => {
+  it("is sent whole, however many there are, with the new cards in a request of their own", async () => {
+    const me = await scratchUser();
+    await db.update(users).set({ dailyNewCardLimit: 5 }).where(eq(users.id, me.id));
+    const original = await db.select().from(concepts);
+    const extra = await db
+      .insert(concepts)
+      .values(Array.from({ length: 150 }, (_, i) => ({ key: `backlog-${i}`, gloss: `backlog ${i}` })))
+      .returning();
+    try {
+      const past = new Date(Date.now() - 3_600_000);
+      // The original words are new; 150 others are due for review.
+      await db.insert(userCards).values([
+        ...original.map((c) => ({ userId: me.id, conceptId: c.id, fromLanguage: "en", toLanguage: "nl" })),
+        ...extra.map((c) => ({
+          userId: me.id, conceptId: c.id, fromLanguage: "en", toLanguage: "nl", state: "review" as const, dueAt: past,
+        })),
+      ]);
+      const due = (await get("/study", me.cookies)).json() as { cards: Card[]; counts: { review: number; new: number } };
+      expect(due.cards).toHaveLength(150);
+      expect(due.cards.some((c) => c.state === "new")).toBe(false);
+      // The new cards still count as available.
+      expect(due.counts).toMatchObject({ review: 150, new: original.length });
+      const fresh = (await get("/study/new", me.cookies)).json() as { cards: Card[] };
+      expect(fresh.cards).toHaveLength(original.length);
+      expect(fresh.cards.every((c) => c.state === "new")).toBe(true);
+    } finally {
+      await db.delete(concepts).where(inArray(concepts.id, extra.map((c) => c.id)));
+    }
   });
 });
 
@@ -733,8 +786,7 @@ describe("the daily new-card limit", () => {
     expect(await limitReached(await setup([{ rating: "again", when: yesterday }, { rating: "hard", when: yesterday }]))).toBe(false);
   });
 
-  const moreNew = async (c: { session: string }) =>
-    ((await get("/study?limit=50", c)).json() as { moreNew: number }).moreNew;
+  const moreNew = async (c: { session: string }) => ((await get("/study/new", c)).json() as { more: number }).more;
 
   it("reports the new cards beyond the day's share, which known words make room for", async () => {
     // Six new cards and a limit of 2: two are offered, four wait.
@@ -790,14 +842,14 @@ describe("the daily new-card limit", () => {
 
   it("shows up as fewer new cards offered in a session, and none once the limit is used by Again and Hard", async () => {
     const c = await setup([{ rating: "easy" }, { rating: "again" }, { rating: "hard" }]);
-    const { cards } = (await get("/study?limit=50", c)).json() as { cards: Card[] };
+    const { cards } = await studyFor(c);
     expect(cards.filter((x) => x.state === "new")).toHaveLength(0);
   });
 
   it("lets a known word through without using up the allowance, so a run of known words keeps going", async () => {
     // Limit 2, five new cards each marked Good: the allowance is untouched, so two more are offered.
     const c = await setup([{ rating: "good" }, { rating: "good" }, { rating: "good" }, { rating: "good" }, { rating: "good" }]);
-    const { cards } = (await get("/study?limit=50", c)).json() as { cards: Card[] };
+    const { cards } = await studyFor(c);
     expect(cards.filter((x) => x.state === "new")).toHaveLength(1); // the one new card left (six minus five seen)
     expect(await newCount(c)).toBe(1);
   });
@@ -805,7 +857,6 @@ describe("the daily new-card limit", () => {
 
 describe("a session's cards", () => {
   const MIN = 60_000;
-  type Batch = { now: string; cards: Card[]; total: number; moreNew: number; counts: { learning: number; review: number; new: number } };
   // Cards (three words, both ways) in the given states, each due that many minutes from now.
   async function user(cards: { state: "review" | "learning" | "new"; dueInMin?: number }[], limit = 0) {
     const me = await scratchUser();
@@ -826,10 +877,11 @@ describe("a session's cards", () => {
     );
     return me.cookies;
   }
-  const batch = async (c: { session: string }, query = "limit=50") => (await get(`/study?${query}`, c)).json() as Batch;
-  const asOf = (d: Date | string) => `limit=50&asOf=${encodeURIComponent(new Date(d).toISOString())}`;
+  type Due = { cards: Card[]; counts: { learning: number; review: number; new: number } };
+  const due = async (c: { session: string }) => (await get("/study", c)).json() as Due;
+  const fresh = async (c: { session: string }) => (await get("/study/new", c)).json() as { cards: Card[]; more: number };
 
-  it("says how many cards it has in all, even when the batch holds fewer", async () => {
+  it("has every due card, and counts the new ones without sending them", async () => {
     const c = await user(
       [
         { state: "review" }, { state: "review" }, { state: "review" },
@@ -837,58 +889,43 @@ describe("a session's cards", () => {
       ],
       5,
     );
-    const b = await batch(c, "limit=2");
-    expect(b.cards).toHaveLength(2);
+    const b = await due(c);
+    expect(b.cards).toHaveLength(5);
+    expect(b.cards.some((x) => x.state === "new")).toBe(false);
     expect(b.counts).toEqual({ learning: 2, review: 3, new: 1 });
-    expect(b.total).toBe(6);
+    expect((await fresh(c)).cards).toHaveLength(1);
   });
 
-  it("leaves out cards that came due after the time it is asked as of", async () => {
-    // Due 30 and 5 minutes ago: a session that began 10 minutes ago has only the first.
-    const c = await user([{ state: "review", dueInMin: -30 }, { state: "learning", dueInMin: -5 }]);
-    expect((await batch(c)).total).toBe(2);
-    const early = await batch(c, asOf(new Date(Date.now() - 10 * MIN)));
-    expect(early.total).toBe(1);
-    expect(early.counts).toEqual({ learning: 0, review: 1, new: 0 });
-    expect(early.cards.map((x) => x.state)).toEqual(["review"]);
+  it("leaves out cards that are not due yet", async () => {
+    const c = await user([{ state: "review", dueInMin: -30 }, { state: "learning", dueInMin: 5 }]);
+    const b = await due(c);
+    expect(b.counts).toEqual({ learning: 0, review: 1, new: 0 });
+    expect(b.cards.map((x) => x.state)).toEqual(["review"]);
   });
 
-  it("treats a time in the future as now, and refuses one that is not a time", async () => {
-    const c = await user([{ state: "review", dueInMin: -30 }, { state: "review", dueInMin: 5 }]);
-    expect((await batch(c, asOf(new Date(Date.now() + 60 * MIN)))).total).toBe(1);
-    expect((await get("/study?asOf=yesterday", c)).statusCode).toBe(400);
-  });
-
-  it("shrinks as cards are answered, whatever the answer, so a session's count only goes down", async () => {
+  it("drops cards as they are answered, whatever the answer", async () => {
     const c = await user([
       { state: "review" }, { state: "review" }, { state: "learning" }, { state: "learning" },
     ]);
-    const start = await batch(c);
-    expect(start.total).toBe(4);
-    const pinned = () => batch(c, asOf(start.now));
-
-    const [a, b, d, e] = start.cards;
-    // Again on a learning card brings it back in a minute, which is after the session began.
-    expect((await review(a!.id, "again", {}, c)).statusCode).toBe(200);
-    expect((await pinned()).total).toBe(3);
-    expect((await review(b!.id, "good", {}, c)).statusCode).toBe(200);
-    expect((await pinned()).total).toBe(2);
-    expect((await review(d!.id, "hard", {}, c)).statusCode).toBe(200);
-    expect((await review(e!.id, "easy", {}, c)).statusCode).toBe(200);
-    const done = await pinned();
-    expect(done.total).toBe(0);
-    expect(done.cards).toEqual([]);
-    // Asked about now instead, the cards due again in the meantime are back.
-    expect((await get("/study/counts", c)).json().counts).toEqual({ learning: 0, review: 0, new: 0 });
+    const [a, b, d, e] = (await due(c)).cards;
+    expect((await review(a!.id, "good", {}, c)).statusCode).toBe(200);
+    expect((await due(c)).cards).toHaveLength(3);
+    expect((await review(b!.id, "hard", {}, c)).statusCode).toBe(200);
+    expect((await review(d!.id, "easy", {}, c)).statusCode).toBe(200);
+    expect((await review(e!.id, "good", {}, c)).statusCode).toBe(200);
+    expect((await due(c)).cards).toEqual([]);
   });
 
-  it("does not shrink for a new card marked Good, as another new card takes its place", async () => {
+  it("brings another new card for one marked Good, which does not use the limit up", async () => {
     const c = await user([{ state: "new" }, { state: "new" }, { state: "new" }], 1);
-    const start = await batch(c);
-    expect(start.total).toBe(1);
-    expect(start.moreNew).toBe(2);
+    const start = await fresh(c);
+    expect(start.cards).toHaveLength(1);
+    expect(start.more).toBe(2);
     expect((await review(start.cards[0]!.id, "good", {}, c)).statusCode).toBe(200);
-    // The known word did not use the limit, so one of the two waiting is offered in its place.
-    expect((await batch(c, asOf(start.now))).total).toBe(1);
+    // The known word did not use the limit, so another is offered in its place.
+    const next = await fresh(c);
+    expect(next.cards).toHaveLength(1);
+    expect(next.cards[0]!.id).not.toBe(start.cards[0]!.id);
+    expect(next.more).toBe(1);
   });
 });

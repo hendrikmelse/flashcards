@@ -141,9 +141,6 @@ export type SubmitReviewInput = z.infer<typeof submitReviewSchema>;
 export const undoReviewSchema = z.object({ clientReviewId: z.string().uuid() });
 export type UndoReviewInput = z.infer<typeof undoReviewSchema>;
 
-/** How long after an answer it can still be undone, by the server's clock. The study screen offers it for much less. */
-export const UNDO_WINDOW_MS = 60_000;
-
 /** Whether `tz` is an IANA time zone name this runtime knows ("Europe/Amsterdam"). */
 export function isValidTimeZone(tz: string): boolean {
   try {
@@ -235,7 +232,7 @@ export const updateSettingsSchema = z
     // What the study cards show.
     showSentences: z.boolean().optional(),
     showForms: z.boolean().optional(),
-    // The explainer on the Add words page has been read.
+    // The explainer about adding words has been read.
     addWordsIntroSeen: z.boolean().optional(),
     // What the user is learning: the pages and decks they see are for this pair of languages.
     direction: z
@@ -268,7 +265,7 @@ export type Settings = {
   showSentences: boolean;
   /** Show the word forms (plural, verb forms) with the answer. */
   showForms: boolean;
-  /** The user has dismissed the explainer on the Add words page, which is then not shown again. */
+  /** The user has dismissed the explainer about adding words, which is then not shown again. */
   addWordsIntroSeen: boolean;
   /** What the user is learning, prompt language first. */
   direction: { from: LanguageCode; to: LanguageCode };
@@ -347,7 +344,8 @@ export const conceptCardQuerySchema = z
 
 export const conceptSearchQuerySchema = z
   .object({
-    q: z.string().trim().min(1).max(100),
+    // Without a term, every word matches (listed alphabetically).
+    q: z.string().trim().max(100).default(""),
     fromLanguage: languageCodeSchema,
     toLanguage: languageCodeSchema,
     limit: z.coerce.number().int().min(1).max(50).default(50),
@@ -387,15 +385,16 @@ export type EntryView = {
   details: Record<string, unknown>;
 };
 
-export const studyQuerySchema = z.object({
-  limit: z.coerce.number().int().min(1).max(100).default(20),
-  /**
-   * Study as of this moment: only cards due by then are offered. A session sends the `now` of its
-   * first batch with every later request, so cards that come due while it runs wait for the next
-   * session, and the number of cards left can only go down. Later than the server's clock counts as now.
-   */
-  asOf: z.coerce.date().optional(),
+/** The new cards to study: as many as `limit`, or by default what today's daily limit allows. */
+export const studyNewQuerySchema = z.object({
+  limit: z.coerce.number().int().min(1).max(100).optional(),
 });
+
+/**
+ * More cards than this due (learning and review) is a backlog: while it lasts, a study session holds
+ * its new cards back, and lets them in once the cards left to do are down to this many.
+ */
+export const BACKLOG_LIMIT = 100;
 
 // Response shapes of the API (dates arrive as ISO strings over JSON).
 export type CardStateName = "new" | "learning" | "review" | "relearning";
@@ -455,24 +454,24 @@ export type StudyCardView = {
   back: EntryView[];
   sentences: { front: string[][]; back: string[][] };
 };
+/** A study session's due cards, all of them, most likely forgotten first. The new cards come separately. */
 export type StudyResponse = {
   now: string;
+  /** What the session holds: `new` is how many new cards today's limit allows (see StudyNewResponse). */
   counts: StudyCounts;
   cards: StudyCardView[];
   /** The user has never answered a card, in any language pair: this is their very first session. */
   firstSession: boolean;
+};
+
+export type StudyNewResponse = {
+  /** New cards, in the order they should come. */
+  cards: StudyCardView[];
   /**
-   * New cards in the deck beyond the ones in `counts.new`, held back by the daily limit. A new card
-   * answered Good or Easy on its first look does not use the limit up, so each one brings another of
-   * these into today's session.
+   * New cards in the deck beyond these. A new card answered Good or
+   * Easy on its first look does not use the daily limit up, so each one brings another of these in.
    */
-  moreNew: number;
-  /**
-   * Every card this session offers (due as of the request, plus the new cards today's limit allows),
-   * not only the ones in `cards`, which are capped by `limit`. A session that sends `asOf` is told,
-   * each time, how many of its cards it has not answered yet.
-   */
-  total: number;
+  more: number;
 };
 
 export type DirectionSummary = {

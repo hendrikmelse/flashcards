@@ -122,10 +122,10 @@ describe("the admin dashboard", () => {
     const reports = within(screen.getByRole("region", { name: "Reports" }));
     const rtile = (label: string) => reports.getByText(label).closest(".stat") as HTMLElement;
     expect(within(rtile("Open reports")).getByText("8")).toBeInTheDocument();
-    expect(within(rtile("Word problems")).getByText("3")).toBeInTheDocument();
+    expect(within(rtile("Words")).getByText("3")).toBeInTheDocument();
     expect(within(rtile("Bugs")).getByText("2")).toBeInTheDocument();
-    expect(within(rtile("Suggestions")).getByText("1")).toBeInTheDocument();
-    expect(within(rtile("Pack requests")).getByText("2")).toBeInTheDocument();
+    expect(within(rtile("Features")).getByText("1")).toBeInTheDocument();
+    expect(within(rtile("Packs")).getByText("2")).toBeInTheDocument();
   });
 
   it("has a button to the reports management page", async () => {

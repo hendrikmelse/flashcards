@@ -11,9 +11,7 @@ import {
 } from "../api/packs";
 import { ConceptDialog } from "../components/CardDialog";
 import { ConceptRow } from "../components/ConceptRow";
-import { PageHeadActions } from "../components/PageHeadActions";
 import { useActiveLanguages } from "../hooks/useActiveLanguages";
-import { useAddWordsIntro } from "../hooks/useAddWordsIntro";
 
 function describeAdd(r: AddPackResult): string {
   const parts = [
@@ -34,23 +32,9 @@ function allInDeck(summary: { availableCount?: number; addedCount?: number } | u
 // The way back to the list of packs, at the top left of the page.
 function AllPacks() {
   return (
-    <Link to="/add-words" className="button secondary">
+    <Link to="/deck/packs" className="button secondary">
       Back to all packs
     </Link>
-  );
-}
-
-// The buttons to the other main pages, as in the headers of Add words, which this page belongs to.
-function Navigation() {
-  return (
-    <PageHeadActions>
-      <Link to="/" className="button secondary">
-        Go to dashboard
-      </Link>
-      <Link to="/deck" className="button secondary">
-        View deck
-      </Link>
-    </PageHeadActions>
   );
 }
 
@@ -58,7 +42,7 @@ export function PackDetailPage() {
   const { id = "" } = useParams();
   const { direction, otherWay: otherDirection } = useActiveLanguages();
   const concepts = usePackConcepts(id, direction);
-  usePageTitle(concepts.data?.pack.name ?? "Add words");
+  usePageTitle(concepts.data?.pack.name ?? "My deck");
   // Words are added both ways round, so the pack is done once both directions are in the deck.
   const packs = usePacks(direction);
   const otherWay = usePacks(otherDirection);
@@ -66,10 +50,7 @@ export function PackDetailPage() {
   const addConcept = useAddConcept();
   // The word being looked at as a card, if any.
   const [open, setOpen] = useState<{ conceptId: string; entries: EntryView[] } | null>(null);
-  const intro = useAddWordsIntro();
 
-  // The dashboard links straight here, so the explainer has to stand in for this page as well.
-  if (intro) return intro;
   if (concepts.isPending) return <p className="status">Loading…</p>;
   if (concepts.isError) {
     const missing =
@@ -78,7 +59,6 @@ export function PackDetailPage() {
       <>
         <div className="page-head">
           <AllPacks />
-          <Navigation />
         </div>
         <p className="status error">
           {missing ? "That pack was not found." : "Could not load this pack. Please refresh."}
@@ -98,11 +78,10 @@ export function PackDetailPage() {
         {/* The way back and the pack's name, level with the buttons at the right rather than below them. */}
         <div className="pack-head-left">
           <AllPacks />
-          <h1 id="pack-title" className="pack-title">
+          <h2 id="pack-title" className="pack-title">
             {pack.name}
-          </h1>
+          </h2>
         </div>
-        <Navigation />
       </div>
 
       <section className="pack-page-card" aria-labelledby="pack-title">

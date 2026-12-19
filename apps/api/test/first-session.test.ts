@@ -30,8 +30,12 @@ async function newUser(email: string) {
 }
 
 type Study = { firstSession: boolean; cards: { id: string }[] };
-const study = async (cookies: { session: string }, query = "") =>
-  (await app.inject({ method: "GET", url: `/study?limit=50${query}`, cookies })).json() as Study;
+// The due cards and the new ones, which come in a request of their own.
+const study = async (cookies: { session: string }, query = "") => {
+  const due = (await app.inject({ method: "GET", url: `/study?${query.slice(1)}`, cookies })).json() as Study;
+  const fresh = (await app.inject({ method: "GET", url: `/study/new?${query.slice(1)}`, cookies })).json() as Study;
+  return { ...due, cards: [...due.cards, ...fresh.cards] };
+};
 const answer = (cookies: { session: string }, id: string) =>
   app.inject({
     method: "POST",

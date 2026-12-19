@@ -1,5 +1,6 @@
 import type { StudyCardView } from "@flashcards/shared";
 import { describe, expect, it } from "vitest";
+import { BACKLOG_LIMIT } from "@flashcards/shared";
 import {
   againPosition,
   initialState,
@@ -32,6 +33,17 @@ const answer = (rating: "again" | "hard" | "good" | "easy", random = 0.5): Actio
 });
 
 const ids = (n: number, from = 1) => Array.from({ length: n }, (_, i) => card(`c${from + i}`));
+const review = (id: string): StudyCardView => ({ ...card(id), state: "review" });
+const reviews = (n: number, from = 1) => Array.from({ length: n }, (_, i) => review(`r${from + i}`));
+
+// A session's cards arriving: the due ones, then the new ones (with how many more the server has).
+const fetched = (cards: StudyCardView[], extra: { newCards?: StudyCardView[]; newMore?: number; random?: number } = {}): Action => ({
+  type: "fetched",
+  cards,
+  newCards: extra.newCards ?? [],
+  newMore: extra.newMore ?? 0,
+  ...(extra.random !== undefined ? { random: extra.random } : {}),
+});
 
 describe("session reducer", () => {
   it("starts in the loading phase", () => {
@@ -39,7 +51,7 @@ describe("session reducer", () => {
   });
 
   it("takes cards from the fetched batch in order", () => {
-    const s = run([{ type: "fetched", cards: [card("a"), card("b")] }, { type: "pick" }]);
+    const s = run([fetched([card("a"), card("b")]), { type: "pick" }]);
     expect(s.current?.id).toBe("a");
     expect(s.queue.map((c) => c.id)).toEqual(["b"]);
     expect(phaseOf(s)).toBe("card");
@@ -47,52 +59,45 @@ describe("session reducer", () => {
   });
 
   it("does not replace the current card when picking again", () => {
-    const s = run([{ type: "fetched", cards: [card("a"), card("b")] }, { type: "pick" }, { type: "pick" }]);
+    const s = run([fetched([card("a"), card("b")]), { type: "pick" }, { type: "pick" }]);
     expect(s.current?.id).toBe("a");
   });
 
   it("reveals only once a card is showing", () => {
     expect(run([{ type: "reveal" }]).revealed).toBe(false);
-    const s = run([{ type: "fetched", cards: [card("a")] }, { type: "pick" }, { type: "reveal" }]);
+    const s = run([fetched([card("a")]), { type: "pick" }, { type: "reveal" }]);
     expect(s.revealed).toBe(true);
   });
 
   it("counts answers and finishes cards that graduate to review", () => {
-    const s = run([{ type: "fetched", cards: [card("a")] }, { type: "pick" }, answer("easy")]);
+    const s = run([fetched([card("a")]), { type: "pick" }, answer("easy")]);
     expect(s.current).toBeNull();
     expect(s.stats).toMatchObject({ reviewed: 1, easy: 1, again: 0 });
     expect(s.handled).toEqual(["a"]);
   });
 
   it("never re-adds cards answered this session when the server returns them again", () => {
-    let s = run([{ type: "fetched", cards: [card("a")] }, { type: "pick" }, answer("good")]);
+    let s = run([fetched([card("a")]), { type: "pick" }, answer("good")]);
     // The server may still list "a", as a card being learned can still be due.
-    s = reducer(s, { type: "fetched", cards: [card("a")] });
+    s = reducer(s, fetched([card("a")]));
     expect(s.queue).toEqual([]);
-    expect(s.exhausted).toBe(true);
+    expect(phaseOf(s)).toBe("done");
   });
 
-  it("is done once the server has nothing more", () => {
-    const s = run([
-      { type: "fetched", cards: [card("a")] },
-      { type: "pick" },
-      answer("easy"),
-      { type: "fetched", cards: [card("a")] },
-    ]);
+  it("is done once nothing is left to show", () => {
+    const s = run([fetched([card("a")]), { type: "pick" }, answer("easy")]);
     expect(phaseOf(s)).toBe("done");
   });
 
   it("an empty first batch means there is nothing to study", () => {
-    expect(phaseOf(reducer(initialState, { type: "fetched", cards: [] }))).toBe("done");
+    expect(phaseOf(reducer(initialState, fetched([])))).toBe("done");
   });
 
-  it("a duplicate late response does not wrongly mark the session exhausted", () => {
-    // e.g. React StrictMode fetching twice: the second response is all duplicates
-    // but the queue still has cards, so more may come later.
-    let s = reducer(initialState, { type: "fetched", cards: [card("a"), card("b")] });
-    s = reducer(s, { type: "fetched", cards: [card("a"), card("b")] });
-    expect(s.exhausted).toBe(false);
-    expect(s.queue).toHaveLength(2);
+  it("does not double the cards when the response is applied twice", () => {
+    // e.g. React StrictMode fetching twice: the second response is all duplicates.
+    let s = reducer(initialState, fetched([card("a"), card("b")], { newCards: [card("n")] }));
+    s = reducer(s, fetched([card("a"), card("b")], { newCards: [card("n")] }));
+    expect(s.queue.map((c) => c.id).sort()).toEqual(["a", "b", "n"]);
   });
 
   it("recovers from a failed fetch", () => {
@@ -106,26 +111,25 @@ describe("session reducer", () => {
 describe("cards still being learned", () => {
   it("are not put back in the session after Hard or Good", () => {
     for (const rating of ["hard", "good"] as const) {
-      const s = run([{ type: "fetched", cards: [card("a"), card("b")] }, { type: "pick" }, answer(rating)]);
+      const s = run([fetched([card("a"), card("b")]), { type: "pick" }, answer(rating)]);
       expect(s.queue.map((c) => c.id)).toEqual(["b"]);
     }
   });
 
   it("end the session when the queue runs out", () => {
     const s = run([
-      { type: "fetched", cards: [card("a"), card("b")] },
+      fetched([card("a"), card("b")]),
       { type: "pick" },
       answer("good"),
       { type: "pick" },
       answer("easy"),
-      { type: "fetched", cards: [] },
     ]);
     expect(phaseOf(s)).toBe("done");
   });
 
   it("are not put back once a missed card is finally answered Good", () => {
     const s = run([
-      { type: "fetched", cards: [card("a")] },
+      fetched([card("a")]),
       { type: "pick" },
       answer("again"),
       { type: "pick" },
@@ -167,7 +171,7 @@ describe("againPosition", () => {
 
 describe("missed cards", () => {
   it("go back into the queue instead of waiting", () => {
-    const s = run([{ type: "fetched", cards: [card("a"), card("b"), card("c")] }, { type: "pick" }, answer("again")]);
+    const s = run([fetched([card("a"), card("b"), card("c")]), { type: "pick" }, answer("again")]);
     // Only two cards were left, so it goes after both.
     expect(s.queue.map((c) => c.id)).toEqual(["b", "c", "a"]);
     expect(s.queue[2]!.state).toBe("learning");
@@ -177,14 +181,14 @@ describe("missed cards", () => {
 
   it("treat a forgotten review card (relearning) the same way", () => {
     const known = { ...card("a"), state: "review" as const };
-    const s = run([{ type: "fetched", cards: [known, card("b")] }, { type: "pick" }, answer("again")]);
+    const s = run([fetched([known, card("b")]), { type: "pick" }, answer("again")]);
     expect(s.queue.map((c) => c.id)).toEqual(["b", "a"]);
     expect(s.queue[1]!.state).toBe("relearning");
   });
 
   it("return 10 to 15 cards later, however many cards are left", () => {
     for (const [n, random, at] of [[21, 0, 10], [21, 0.999, 15], [200, 0.5, 13]] as const) {
-      const s = run([{ type: "fetched", cards: ids(n) }, { type: "pick" }, answer("again", random)]);
+      const s = run([fetched(ids(n)), { type: "pick" }, answer("again", random)]);
       expect(s.queue).toHaveLength(n);
       expect(s.queue[at]!.id).toBe("c1");
       expect(s.queue.slice(0, at).map((c) => c.id)).toEqual(ids(at, 2).map((c) => c.id));
@@ -193,7 +197,7 @@ describe("missed cards", () => {
 
   it("do not come back in the order they were missed", () => {
     // Miss c1, c2, and c3 in turn, with different jitter each time.
-    let s = run([{ type: "fetched", cards: ids(30) }]);
+    let s = run([fetched(ids(30))]);
     for (const random of [0.9, 0.1, 0.5]) {
       s = reducer(s, { type: "pick" });
       s = reducer(s, answer("again", random));
@@ -204,37 +208,30 @@ describe("missed cards", () => {
   });
 
   it("do not trigger a pause when other cards come first", () => {
-    const s = run([{ type: "fetched", cards: ids(3) }, { type: "pick" }, answer("again"), { type: "pick" }]);
+    const s = run([fetched(ids(3)), { type: "pick" }, answer("again"), { type: "pick" }]);
     expect(s.current?.id).toBe("c2");
     expect(s.repeatNotice).toBe(false);
   });
 });
 
-describe("missed cards when the server has more cards than are loaded", () => {
-  it("go back into the loaded queue at once, without waiting for the next batch", () => {
-    const s = run([{ type: "fetched", cards: ids(100) }, { type: "pick" }, answer("again", 0.5)]);
+describe("missed cards in a long session", () => {
+  it("go back into the queue at once", () => {
+    const s = run([fetched(ids(100)), { type: "pick" }, answer("again", 0.5)]);
     expect(s.queue.findIndex((c) => c.id === "c1")).toBe(13);
     expect(remaining(s)).toBe(100);
-  });
-
-  it("keep the session going when a later batch brings nothing else", () => {
-    let s = run([{ type: "fetched", cards: ids(1) }, { type: "pick" }, answer("again")]);
-    s = reducer(s, { type: "fetched", cards: [] });
-    expect(s.queue.map((c) => c.id)).toEqual(["c1"]);
-    expect(reducer(s, { type: "pick" }).repeatNotice).toBe(true);
   });
 });
 
 describe("answers that cannot be saved", () => {
   it("end the session when no card is left to show", () => {
-    const s = run([{ type: "fetched", cards: [card("a")] }, { type: "pick" }, answer("good"), { type: "saveStalled" }]);
+    const s = run([fetched([card("a")]), { type: "pick" }, answer("good"), { type: "saveStalled" }]);
     expect(s.ended).toBe(true);
     expect(phaseOf(s)).toBe("done");
     expect(s.lastAnswer).toBeNull();
   });
 
   it("leave the session alone while there are cards to show", () => {
-    const s = run([{ type: "fetched", cards: ids(3) }, { type: "pick" }, answer("good"), { type: "saveStalled" }]);
+    const s = run([fetched(ids(3)), { type: "pick" }, answer("good"), { type: "saveStalled" }]);
     expect(s.ended).toBe(false);
     expect(s.queue).toHaveLength(2);
     expect(run([{ type: "pick" }, { type: "saveStalled" }], s).ended).toBe(false); // one is on screen
@@ -243,7 +240,7 @@ describe("answers that cannot be saved", () => {
 
 describe("the pause before the same card comes straight back", () => {
   const missOnlyCard = () =>
-    run([{ type: "fetched", cards: [card("a")] }, { type: "pick" }, answer("again"), { type: "pick" }]);
+    run([fetched([card("a")]), { type: "pick" }, answer("again"), { type: "pick" }]);
 
   it("holds the card behind a notice when it is the only one left", () => {
     const s = missOnlyCard();
@@ -269,7 +266,7 @@ describe("the pause before the same card comes straight back", () => {
 
   it("is not shown for a card that was not just missed", () => {
     const s = run([
-      { type: "fetched", cards: [card("a"), card("b")] },
+      fetched([card("a"), card("b")]),
       { type: "pick" },
       answer("again"),
       { type: "pick" }, // b
@@ -283,7 +280,7 @@ describe("the pause before the same card comes straight back", () => {
 
 describe("ending a session early", () => {
   const started = () =>
-    run([{ type: "fetched", cards: ids(5) }, { type: "pick" }, answer("good"), { type: "pick" }]);
+    run([fetched(ids(5)), { type: "pick" }, answer("good"), { type: "pick" }]);
 
   it("moves to the finished phase straight away, keeping what was answered", () => {
     const s = reducer(started(), { type: "end" });
@@ -310,7 +307,7 @@ describe("ending a session early", () => {
 });
 
 describe("the number of cards left", () => {
-  const fetchedNew = (n: number, moreNew: number): Action => ({ type: "fetched", cards: ids(n), moreNew });
+  const fetchedNew = (n: number, newMore: number): Action => fetched([], { newCards: ids(n), newMore });
   const left = (actions: Action[]) => remaining(run(actions));
 
   it("counts down for every answered card when there are no more new cards to come", () => {
@@ -347,115 +344,110 @@ describe("the number of cards left", () => {
 
   it("does not count down for a card that was already being studied", () => {
     const studied = { ...card("s"), state: "review" as const };
-    const actions: Action[] = [{ type: "fetched", cards: [studied, card("b"), card("c")], moreNew: 5 }, { type: "pick" }];
+    const actions: Action[] = [fetched([studied, card("b"), card("c")], { newMore: 5 }), { type: "pick" }];
     expect(left([...actions, answer("good")])).toBe(2); // it counts down: not a new card
   });
 
-  it("forgets what was made room for once the next batch arrives, and takes the new figure", () => {
+  it("forgets what was made room for once the new cards arrive, and takes the new figure", () => {
     const s = run([fetchedNew(2, 3), { type: "pick" }, answer("good"), { type: "pick" }, answer("good")]);
     expect(s.unlocked).toBe(2);
-    const next = reducer(s, { type: "fetched", cards: ids(2, 10), moreNew: 1 });
+    const next = reducer(s, { type: "newFetched", cards: ids(2, 10), more: 1 });
     expect(next.unlocked).toBe(0);
-    expect(next.moreNew).toBe(1);
+    expect(next.newMore).toBe(1);
     expect(remaining(next)).toBe(2);
   });
 
-  it("fetches again when the last card is a new one answered Good or Easy, instead of ending", () => {
-    // The top-up fetch that runs while the last card is on screen finds nothing and marks the session exhausted.
-    const last: Action[] = [fetchedNew(1, 1), { type: "pick" }, { type: "fetched", cards: [], moreNew: 1 }];
-    expect(run(last).exhausted).toBe(true);
+  it("waits for more when the last card is a new one answered Good or Easy, instead of ending", () => {
     for (const rating of ["good", "easy"] as const) {
-      const s = run([...last, answer(rating)]);
-      expect(s.exhausted).toBe(false);
+      const s = run([fetchedNew(1, 1), { type: "pick" }, answer(rating)]);
       expect(phaseOf(s)).toBe("loading");
+      expect(wantsNewCards(s)).toBe(true);
       expect(remaining(s)).toBe(1);
     }
   });
 
-  it("still ends after the last card when there are no more new cards to come", () => {
-    const s = run([fetchedNew(1, 0), { type: "pick" }, { type: "fetched", cards: [], moreNew: 0 }, answer("good")]);
+  it("ends after the last card when there are no more new cards to come", () => {
+    const s = run([fetchedNew(1, 0), { type: "pick" }, answer("good")]);
     expect(phaseOf(s)).toBe("done");
   });
 
-  it("treats a batch with no figure as having no more new cards", () => {
-    const s = run([{ type: "fetched", cards: ids(2) }, { type: "pick" }, answer("good")]);
+  it("ends when the new cards that were asked for do not come", () => {
+    const s = run([fetchedNew(1, 1), { type: "pick" }, answer("good"), { type: "newFetched", cards: [], more: 0 }]);
+    expect(phaseOf(s)).toBe("done");
+  });
+
+  it("treats a response with no figure as having no more new cards", () => {
+    const s = run([fetched(ids(2)), { type: "pick" }, answer("good")]);
     expect(remaining(s)).toBe(1);
-  });
-});
-
-describe("the number of cards left, with the server's total", () => {
-  const batch = (n: number, total: number, extra: Partial<Extract<Action, { type: "fetched" }>> = {}): Action => ({
-    type: "fetched",
-    cards: ids(n),
-    total,
-    now: "2026-01-15T10:00:00.000Z",
-    ...extra,
-  });
-  const left = (actions: Action[]) => remaining(run(actions));
-
-  it("starts at everything the server has, not only the cards loaded", () => {
-    expect(left([batch(100, 250), { type: "pick" }])).toBe(250);
-  });
-
-  it("counts down one at a time through the batch, and does not jump when the next arrives", () => {
-    let s = run([batch(3, 5), { type: "pick" }]);
-    const seen = [remaining(s)];
-    for (let i = 0; i < 3; i++) {
-      s = run([answer("good"), { type: "pick" }], s);
-      seen.push(remaining(s));
-    }
-    // The last card is on screen: the next batch (the other two) arrives with what is left, 2 cards.
-    s = reducer(s, { type: "fetched", cards: ids(2, 10), total: 2, now: "2026-01-15T10:05:00.000Z" });
-    s = run([{ type: "pick" }], s);
-    expect(seen).toEqual([5, 4, 3, 2]);
-    expect(remaining(s)).toBe(2);
-  });
-
-  it("does not take a card answered while the request was away off the server's count twice", () => {
-    // Two cards left and loaded; the request goes out with 0 answered and 3 on the server's side...
-    let s = run([batch(1, 1), { type: "pick" }]);
-    // ...the user answers it while the next request is on its way. The server still counted it.
-    s = run([answer("good")], s);
-    s = reducer(s, { type: "fetched", cards: ids(2, 10), total: 3, answeredAtRequest: 0, now: "x" });
-    expect(remaining(s)).toBe(2);
-  });
-
-  it("counts a card returned after Again once, as the server no longer has it", () => {
-    let s = run([batch(2, 2), { type: "pick" }, answer("again")]);
-    expect(remaining(s)).toBe(2);
-    // Next batch: the server has the one unanswered card; the missed one is held here.
-    s = reducer(s, { type: "fetched", cards: [card("c2")], total: 1, answeredAtRequest: 1 });
-    expect(remaining(s)).toBe(2);
-  });
-
-  it("stays flat on a known new card, and then follows the server when the next batch arrives", () => {
-    // 3 new cards, 2 more waiting behind the daily limit; the server's total is 3.
-    let s = run([batch(3, 3, { moreNew: 2 }), { type: "pick" }, answer("good"), { type: "pick" }]);
-    expect(remaining(s)).toBe(3);
-    s = run([answer("good"), { type: "pick" }], s);
-    expect(remaining(s)).toBe(3);
-    // Room was made for two only, so the third known card counts down.
-    s = run([answer("good")], s);
-    expect(remaining(s)).toBe(2);
-    // The queue is empty: the next batch brings the two that were made room for (and no more).
-    s = reducer(s, { type: "fetched", cards: ids(2, 10), total: 2, moreNew: 0, answeredAtRequest: 3 });
-    expect(remaining(s)).toBe(2);
-  });
-
-  it("remembers when the session began, from the first batch only", () => {
-    let s = run([batch(1, 1)]);
-    expect(s.asOf).toBe("2026-01-15T10:00:00.000Z");
-    s = reducer(s, { type: "fetched", cards: [], total: 0, now: "2026-01-15T10:30:00.000Z" });
-    expect(s.asOf).toBe("2026-01-15T10:00:00.000Z");
-  });
-
-  it("ignores a time that is not one", () => {
-    expect(run([batch(1, 1, { now: "x" })]).asOf).toBeNull();
   });
 
   it("starts afresh when told to keep going", () => {
-    const s = run([batch(1, 1), { type: "pick" }, answer("good"), { type: "restart" }]);
+    const s = run([fetched(ids(1)), { type: "pick" }, answer("good"), { type: "restart" }]);
     expect(s).toEqual(initialState);
+  });
+});
+
+describe("holding the new cards back while there is a backlog", () => {
+  const withNew = (due: StudyCardView[], count = 3) => fetched(due, { newCards: ids(count, 50), newMore: 0 });
+  const isNew = (c: StudyCardView) => c.id.startsWith("c");
+
+  it("keeps them out of the queue while more than the limit are due, but counts them", () => {
+    const s = run([withNew(reviews(BACKLOG_LIMIT + 1))]);
+    expect(s.queue).toHaveLength(BACKLOG_LIMIT + 1);
+    expect(s.queue.some(isNew)).toBe(false);
+    expect(s.held).toHaveLength(3);
+    expect(remaining(s)).toBe(BACKLOG_LIMIT + 1 + 3);
+  });
+
+  it("lets them in at once when no more than the limit are due, the first of them opening the session", () => {
+    const s = run([withNew(reviews(BACKLOG_LIMIT))]);
+    expect(s.held).toEqual([]);
+    expect(s.queue).toHaveLength(BACKLOG_LIMIT + 3);
+    expect(isNew(s.queue[0]!)).toBe(true);
+  });
+
+  it("lets them in once the cards left come down to the limit, 1 to 3 cards in", () => {
+    let s = run([withNew(reviews(BACKLOG_LIMIT + 1)), { type: "pick" }]);
+    expect(s.held).toHaveLength(3); // the card on screen is still due: more than the limit are left
+    s = reducer(s, answer("good", 0.5));
+    expect(s.held).toEqual([]);
+    expect(s.queue).toHaveLength(BACKLOG_LIMIT + 3);
+    const at = s.queue.findIndex(isNew);
+    expect(at).toBeGreaterThanOrEqual(1);
+    expect(at).toBeLessThanOrEqual(3);
+    // The due cards keep their order.
+    expect(s.queue.filter((c) => !isNew(c)).map((c) => c.id)).toEqual(reviews(BACKLOG_LIMIT).map((c) => `r${Number(c.id.slice(1)) + 1}`));
+  });
+
+  it("does not count a missed card as done: it is still due, so the new cards wait", () => {
+    let s = run([withNew(reviews(BACKLOG_LIMIT + 1)), { type: "pick" }]);
+    s = reducer(s, answer("again", 0.5));
+    expect(s.held).toHaveLength(3);
+    expect(s.queue.filter((c) => !isNew(c))).toHaveLength(BACKLOG_LIMIT + 1);
+  });
+
+  it("does not count the new cards themselves toward the backlog", () => {
+    const s = run([fetched(reviews(BACKLOG_LIMIT - 10), { newCards: ids(50, 50) })]);
+    expect(s.held).toEqual([]);
+  });
+
+  it("lets in new cards that arrive later at once, when the backlog is cleared", () => {
+    const s = run([fetched(reviews(3), { newMore: 2 }), { type: "pick" }]);
+    const next = reducer(s, { type: "newFetched", cards: [card("n1")], more: 1, random: 0 });
+    expect(next.held).toEqual([]);
+    expect(next.queue.some((c) => c.id === "n1")).toBe(true);
+    expect(next.queue.findIndex((c) => c.id === "n1")).toBeGreaterThanOrEqual(1); // not first: the session is under way
+  });
+
+  it("drops new cards it already has", () => {
+    const s = run([fetched([], { newCards: [card("n1"), card("n2")], newMore: 2 }), { type: "pick" }]);
+    const next = reducer(s, { type: "newFetched", cards: [card("n1"), card("n2"), card("n3")], more: 0 });
+    expect([next.current, ...next.queue].map((c) => c?.id).sort()).toEqual(["n1", "n2", "n3"]);
+  });
+
+  it("does not end the session while new cards are held back", () => {
+    const s = run([withNew(reviews(BACKLOG_LIMIT + 1)), { type: "saveStalled" }]);
+    expect(s.ended).toBe(false);
   });
 });
 
@@ -466,10 +458,7 @@ describe("undoing the last answer", () => {
     random: 0.5,
     clientReviewId: id,
   });
-  const start = (n = 3, extra: Partial<Extract<Action, { type: "fetched" }>> = {}): Action[] => [
-    { type: "fetched", cards: ids(n), ...extra },
-    { type: "pick" },
-  ];
+  const start = (n = 3, extra: { newMore?: number } = {}): Action[] => [fetched(ids(n), extra), { type: "pick" }];
   const left = (s: SessionState) => remaining(s);
 
   it("remembers the latest answer, and only when it was sent with an id", () => {
@@ -510,7 +499,7 @@ describe("undoing the last answer", () => {
     // c1 is missed and goes behind c2; c2 is answered; c1 comes round again and is answered Good.
     // Undoing that second answer must not make it look as if c1 had never been answered.
     const s = run([
-      { type: "fetched", cards: ids(2) },
+      fetched(ids(2)),
       { type: "pick" },
       answer("again"),
       { type: "pick" },
@@ -531,7 +520,7 @@ describe("undoing the last answer", () => {
   });
 
   it("brings the session back from finished when the last card is taken back", () => {
-    const s = run([...start(1), { type: "fetched", cards: [] }, withId("easy")]);
+    const s = run([...start(1), withId("easy")]);
     expect(phaseOf(s)).toBe("done");
     const back = reducer(s, { type: "undone" });
     expect(phaseOf(back)).toBe("card");
@@ -539,7 +528,7 @@ describe("undoing the last answer", () => {
   });
 
   it("takes back the room a known new card made for another one", () => {
-    const before = run(start(3, { moreNew: 5 }));
+    const before = run(start(3, { newMore: 5 }));
     const answered = run([withId("good")], before);
     expect(answered.unlocked).toBe(1);
     const s = reducer(answered, { type: "undone" });
@@ -547,21 +536,15 @@ describe("undoing the last answer", () => {
     expect(left(s)).toBe(left(before));
   });
 
-  it("does not take back room that arrived with a batch in the meantime", () => {
-    // The last card is a known new card: the answer makes room and the next fetch delivers the new card.
-    let s = run([...start(1, { moreNew: 1 }), { type: "fetched", cards: [], moreNew: 1 }, withId("good")]);
-    expect(s.exhausted).toBe(false);
-    s = reducer(s, { type: "fetched", cards: ids(1, 10), moreNew: 0 });
+  it("does not take back room that arrived with new cards in the meantime", () => {
+    // The last card is a known new card: the answer makes room and the next request delivers the new card.
+    let s = run([...start(1, { newMore: 1 }), withId("good")]);
+    expect(s.unlocked).toBe(1);
+    s = reducer(s, { type: "newFetched", cards: ids(1, 10), more: 0 });
     expect(s.unlocked).toBe(0);
     s = reducer(s, { type: "undone" });
     expect(s.unlocked).toBe(0);
     expect(s.queue.map((c) => c.id)).toEqual(["c10"]);
-    expect(s.exhausted).toBe(false);
-  });
-
-  it("restores that the session had run dry, when nothing arrived after the answer", () => {
-    const s = run([...start(1, { moreNew: 1 }), { type: "fetched", cards: [], moreNew: 1 }, withId("good"), { type: "undone" }]);
-    expect(s.exhausted).toBe(true);
   });
 
   it("does nothing when there is no answer to take back, or the session was ended", () => {
@@ -572,7 +555,7 @@ describe("undoing the last answer", () => {
     expect(reducer(ended, { type: "undone" })).toBe(ended);
   });
 
-  it("stops being offered when it expires, but only for the answer it was set for", () => {
+  it("stops being offered when the server refuses it, but only for the answer it was set for", () => {
     const s = run([...start(), withId("good", "r1")]);
     expect(reducer(s, { type: "undoExpired", clientReviewId: "someone-else" })).toBe(s);
     expect(reducer(s, { type: "undoExpired", clientReviewId: "r1" }).lastAnswer).toBeNull();
@@ -584,24 +567,12 @@ describe("undoing the last answer", () => {
   });
 });
 
+describe("new cards that arrive later", () => {
+  const first = fetched(reviews(10), { newMore: 3 });
 
-describe("new cards that arrive in a later batch", () => {
-  const review = (id: string): StudyCardView => ({ ...card(id), state: "review" });
-  const reviews = (n: number, from = 1) => Array.from({ length: n }, (_, i) => review(`r${from + i}`));
-  const first: Action = { type: "fetched", cards: reviews(10), moreNew: 3, now: "2026-01-15T10:00:00.000Z" };
-
-  it("leaves the first batch as the server ordered it", () => {
-    const s = run([{ type: "fetched", cards: [card("n1"), review("r1"), card("n2")] }]);
-    expect(s.queue.map((c) => c.id)).toEqual(["n1", "r1", "n2"]);
-  });
-
-  it("works them in from the front of the queue, after 1 to 3 other cards, and the rest at the end", () => {
+  it("works them in from the front of the queue, after 1 to 3 other cards", () => {
     const s = run([first, { type: "pick" }]);
-    const next = reducer(s, {
-      type: "fetched",
-      cards: [card("n1"), card("n2"), ...reviews(2, 11)],
-      random: 0,
-    });
+    const next = reducer(s, { type: "newFetched", cards: [card("n1"), card("n2")], more: 1, random: 0 });
     const order = next.queue.map((c) => c.id);
     const at1 = order.indexOf("n1");
     const at2 = order.indexOf("n2");
@@ -609,35 +580,30 @@ describe("new cards that arrive in a later batch", () => {
     expect(at1).toBeLessThanOrEqual(3);
     expect(at2 - at1).toBeGreaterThanOrEqual(2); // and 1 to 3 more between the two
     expect(at2 - at1).toBeLessThanOrEqual(4);
-    expect(order.filter((id) => id.startsWith("r"))).toEqual(
-      ["r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10", "r11", "r12"],
-    );
+    expect(order.filter((id) => id.startsWith("r"))).toEqual(["r2", "r3", "r4", "r5", "r6", "r7", "r8", "r9", "r10"]);
   });
 
-  it("does not fetch until the last new card in the queue is used up", () => {
-    const withNew = run([
-      { type: "fetched", cards: [card("n1"), ...reviews(3)], moreNew: 2, now: "2026-01-15T10:00:00.000Z" },
-      { type: "pick" },
-      answer("good"),
-    ]);
+  it("does not ask until the last new card in the queue is used up", () => {
+    const withNew = run([fetched(reviews(3), { newCards: [card("n1")], newMore: 2 }), { type: "pick" }, answer("good")]);
     expect(withNew.unlocked).toBe(1);
     expect(wantsNewCards(withNew)).toBe(true);
-    const stillNew = run([
-      { type: "fetched", cards: [card("n1"), card("n2"), ...reviews(3)], moreNew: 2, now: "2026-01-15T10:00:00.000Z" },
-      { type: "pick" },
-      answer("good"),
-    ]);
+    const stillNew = run([fetched(reviews(3), { newCards: [card("n1"), card("n2")], newMore: 2 }), { type: "pick" }, answer("good")]);
     expect(wantsNewCards(stillNew)).toBe(false);
   });
 
-  it("does not fetch while the card on screen is a new one", () => {
+  it("does not ask while the card on screen is a new one", () => {
     const s = run([
-      { type: "fetched", cards: [card("n1"), card("n2"), ...reviews(3)], moreNew: 2, now: "2026-01-15T10:00:00.000Z" },
+      fetched([], { newCards: [card("n1"), card("n2")], newMore: 2 }),
       { type: "pick" },
       answer("good"),
       { type: "pick" },
     ]);
     expect(s.current?.id).toBe("n2");
     expect(wantsNewCards(s)).toBe(false);
+  });
+
+  it("does not ask before the session has loaded, or while new cards are held back", () => {
+    expect(wantsNewCards(initialState)).toBe(false);
+    expect(wantsNewCards({ ...run([fetched(ids(1))]), unlocked: 1, held: ids(1, 9) })).toBe(false);
   });
 });

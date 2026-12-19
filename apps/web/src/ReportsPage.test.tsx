@@ -231,7 +231,7 @@ describe("bug reports and feature suggestions", () => {
     await user.click(type.getByRole("button", { name: /^Bugs/ }));
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
     expect(screen.getByText("Cards freeze")).toBeInTheDocument();
-    await user.click(type.getByRole("button", { name: /^Suggestions/ }));
+    await user.click(type.getByRole("button", { name: /^Features/ }));
     expect(screen.getByText("Dark mode")).toBeInTheDocument();
     expect(screen.queryByText("Cards freeze")).not.toBeInTheDocument();
   });
